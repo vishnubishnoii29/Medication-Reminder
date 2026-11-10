@@ -2,18 +2,20 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Pill, Search, Plus, Filter, Edit2, Trash2, 
-  X, Clock, Calendar, AlertTriangle, Brain,
+  X, Clock, Calendar, AlertTriangle,
   ChevronDown
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
+import ErrorState from '../components/ErrorState';
 
 const Medicines = () => {
   const [medicines, setMedicines] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [fetchError, setFetchError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -32,13 +34,9 @@ const Medicines = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setMedicines(res.data.data);
+      setFetchError('');
     } catch {
-      setError('Failed to fetch medicines');
-      // Fallback to mock data for demo
-      setMedicines([
-        { _id: '1', name: 'Vitamin D3', dosage: '2000 IU', type: 'tablet', frequency: 'daily', reminderTimes: ['08:00 AM'], instruction: 'After meal', priority: 'medium', status: 'active' },
-        { _id: '2', name: 'Amoxicillin', dosage: '500 mg', type: 'capsule', frequency: 'daily', reminderTimes: ['02:00 PM'], instruction: 'Before meal', priority: 'high', status: 'active' },
-      ]);
+      setFetchError('Failed to load medicines. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -182,6 +180,10 @@ const Medicines = () => {
       {/* Medicines List/Grid */}
       {loading ? (
         <div className="py-20 text-center text-slate-500">Loading medicines...</div>
+      ) : fetchError ? (
+        <ErrorState message={fetchError} onRetry={() => { setLoading(true); fetchMedicines(); }} />
+      ) : medicines.length === 0 ? (
+        <div className="py-20 text-center text-slate-500">No medicines yet. Add one to get started.</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredMedicines.map((med) => (
@@ -224,10 +226,6 @@ const Medicines = () => {
                 <div className="flex items-center gap-2">
                   <Calendar size={16} className="text-slate-400" />
                   <span>Instructions: {med.instruction}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Brain size={16} className="text-ai" />
-                  <span className="text-ai font-semibold">AI Prediction: Low risk of missing</span>
                 </div>
               </div>
 

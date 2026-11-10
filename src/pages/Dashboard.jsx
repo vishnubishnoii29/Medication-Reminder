@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 import { 
   Brain, Pill, Activity, Clock, 
@@ -9,25 +9,17 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell 
 } from 'recharts';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
+import adherenceApi from '../config/adherenceApi';
+import ErrorState from '../components/ErrorState';
 
-// Mock Data for fallback and charts
-const weeklyAdherenceData = [
-  { name: 'Mon', percentage: 100 },
-  { name: 'Tue', percentage: 75 },
-  { name: 'Wed', percentage: 100 },
-  { name: 'Thu', percentage: 50 },
-  { name: 'Fri', percentage: 100 },
-  { name: 'Sat', percentage: 100 },
-  { name: 'Sun', percentage: 90 },
-];
-
-const medicineDistribution = [
-  { name: 'Vitamins', value: 40, color: '#2563EB' },
-  { name: 'Antibiotics', value: 30, color: '#7C3AED' },
-  { name: 'Supplements', value: 20, color: '#06B6D4' },
-  { name: 'Others', value: 10, color: '#F43F5E' },
-];
+const STATUS_CHIPS = {
+  taken: { label: 'Taken', cls: 'text-emerald-500' },
+  missed: { label: 'Missed', cls: 'text-red-500' },
+  pending: { label: 'Due now', cls: 'text-amber-500' },
+  upcoming: { label: 'Upcoming', cls: 'text-slate-400' },
+};
 
 const Dashboard = () => {
   const [user, setUser] = useState(() => {
@@ -36,6 +28,9 @@ const Dashboard = () => {
   });
   const [loading, setLoading] = useState(true);
   const [medicines, setMedicines] = useState([]);
+  const [schedule, setSchedule] = useState([]);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
   const [stats, setStats] = useState(null);
   const [prediction, setPrediction] = useState(null);
 
@@ -47,53 +42,80 @@ const Dashboard = () => {
     return 'Good Evening';
   };
 
+  const loadAll = useCallback(async (isMounted = () => true) => {
+    const token = localStorage.getItem('token');
+    const headers = { Authorization: `Bearer ${token}` };
+    try {
+      const [userRes, medsRes, statsRes, predictRes, today] = await Promise.all([
+        axios.get(`${API_BASE}/api/v1/auth/me`, { headers }),
+        axios.get(`${API_BASE}/api/v1/medicines`, { headers }),
+        axios.get(`${API_BASE}/api/v1/analytics`, { headers }),
+        axios.post(`${API_BASE}/api/v1/analytics/predict`, {}, { headers }),
+        adherenceApi.today(token),
+      ]);
+      if (!isMounted()) return;
+      if (userRes.data.status === 'success') setUser(userRes.data.data);
+      setMedicines(medsRes.data.data);
+      setStats(statsRes.data.data);
+      setPrediction(predictRes.data.data.prediction);
+      setSchedule(today);
+      setError('');
+    } catch (err) {
+      if (isMounted()) {
+        console.error('Failed to fetch dashboard data:', err);
+        setError('Could not load your dashboard. Check your connection and try again.');
+      }
+    } finally {
+      if (isMounted()) setLoading(false);
+    }
+  }, []);
+
+  // Refresh only the schedule and stats after a dose action
+  const refreshAfterAction = useCallback(async () => {
+    const token = localStorage.getItem('token');
+    try {
+      const [today, statsRes] = await Promise.all([
+        adherenceApi.today(token),
+        axios.get(`${API_BASE}/api/v1/analytics`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      setSchedule(today);
+      setStats(statsRes.data.data);
+    } catch (err) {
+      console.error('Failed to refresh schedule:', err);
+    }
+  }, []);
+
   useEffect(() => {
     let mounted = true;
-    const fetchData = async () => {
-      const token = localStorage.getItem('token');
-
-      try {
-        // 1. Fetch User Profile
-        const userRes = await axios.get(`${API_BASE}/api/v1/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (mounted && userRes.data.status === 'success') setUser(userRes.data.data);
-
-        // 2. Fetch Medicines
-        const medsRes = await axios.get(`${API_BASE}/api/v1/medicines`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (mounted && medsRes.data.status === 'success') setMedicines(medsRes.data.data);
-
-        // 3. Fetch Stats
-        const statsRes = await axios.get(`${API_BASE}/api/v1/analytics`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (mounted && statsRes.data.status === 'success') setStats(statsRes.data.data);
-
-        // 4. Fetch Prediction
-        const predictRes = await axios.post(`${API_BASE}/api/v1/analytics/predict`, {}, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (mounted && predictRes.data.status === 'success') setPrediction(predictRes.data.data.prediction);
-
-      } catch (err) {
-        if (mounted) {
-          console.error('Failed to fetch dashboard data:', err);
-          // Fallback to mock medicines if fetch fails
-          setMedicines([
-            { _id: '1', name: 'Vitamin D3', dosage: '2000 IU', reminderTimes: ['08:00 AM'], status: 'taken', type: 'Supplement', instruction: 'After meal' },
-            { _id: '2', name: 'Amoxicillin', dosage: '500 mg', reminderTimes: ['02:00 PM'], status: 'pending', type: 'Antibiotic', instruction: 'Before meal' },
-          ]);
-        }
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-
-    fetchData();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadAll(() => mounted);
     return () => { mounted = false; };
-  }, []);
+  }, [loadAll]);
+
+  // Alerts handled in Layout fire this event
+  useEffect(() => {
+    window.addEventListener('adherence-updated', refreshAfterAction);
+    return () => window.removeEventListener('adherence-updated', refreshAfterAction);
+  }, [refreshAfterAction]);
+
+  const handleDose = async (item, action) => {
+    const token = localStorage.getItem('token');
+    setBusyId(item.reminderId);
+    try {
+      if (action === 'taken') {
+        await adherenceApi.markTaken(token, item.reminderId);
+        toast.success('Marked as taken');
+      } else {
+        await adherenceApi.snooze(token, item.reminderId, 10);
+        toast.success('Snoozed for 10 minutes');
+      }
+      await refreshAfterAction();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Action failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen p-6">
@@ -159,44 +181,69 @@ const Dashboard = () => {
             <div className="space-y-4">
               {loading ? (
                 <div className="py-10 text-center text-slate-500">Loading schedule...</div>
-              ) : medicines.length === 0 ? (
+              ) : error ? (
+                <ErrorState message={error} onRetry={() => { setLoading(true); loadAll(); }} />
+              ) : schedule.length === 0 ? (
                 <div className="py-10 text-center text-slate-500">No medicines scheduled for today.</div>
-              ) : medicines.map((med) => (
-                <div 
-                  key={med._id || med.id} 
-                  className={`p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between border transition-all ${
-                    med.status === 'taken' 
-                      ? 'bg-emerald-50/50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-900/30 opacity-70' 
-                      : med.status === 'missed'
+              ) : schedule.map((item) => {
+                const chip = STATUS_CHIPS[item.status] || STATUS_CHIPS.upcoming;
+                return (
+                <div
+                  key={item.reminderId}
+                  className={`p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3 border transition-all ${
+                    item.status === 'taken'
+                      ? 'bg-emerald-50/50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-900/30 opacity-70'
+                      : item.status === 'missed'
                       ? 'bg-red-50/50 dark:bg-red-900/10 border-red-100 dark:border-red-900/30'
                       : 'bg-white dark:bg-black border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-md'
                   }`}
                 >
                   <div className="flex items-center gap-4">
                     <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
-                      med.status === 'taken' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50' : 
-                      med.status === 'missed' ? 'bg-red-100 text-red-600 dark:bg-red-900/50' : 
+                      item.status === 'taken' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50' :
+                      item.status === 'missed' ? 'bg-red-100 text-red-600 dark:bg-red-900/50' :
                       'bg-primary/10 text-primary dark:bg-primary/20'
                     }`}>
                       <Pill size={24} />
                     </div>
                     <div>
                       <h4 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                        {med.name}
-                        {med.status === 'taken' && <span className="text-emerald-500 text-xs font-bold flex items-center gap-1"><CheckCircle size={12}/>Taken</span>}
-                        {med.status === 'missed' && <span className="text-red-500 text-xs font-bold flex items-center gap-1"><AlertTriangle size={12}/>Missed</span>}
+                        {item.title}
+                        <span className={`${chip.cls} text-xs font-bold flex items-center gap-1`}>
+                          {item.status === 'taken' && <CheckCircle size={12}/>}
+                          {item.status === 'missed' && <AlertTriangle size={12}/>}
+                          {(item.status === 'pending' || item.status === 'upcoming') && <Clock size={12}/>}
+                          {chip.label}
+                        </span>
                       </h4>
                       <div className="text-slate-500 dark:text-slate-400 text-xs font-medium space-x-2">
-                        <span>{med.dosage || med.dose}</span>
+                        <span>{item.medicine?.name || item.medicine}</span>
                         <span>•</span>
-                        <span>{med.instruction}</span>
-                        <span>•</span>
-                        <span className="text-primary dark:text-cyan-400 font-bold">{med.reminderTimes?.[0] || med.time}</span>
+                        <span className="text-primary dark:text-cyan-400 font-bold">{item.time}</span>
                       </div>
                     </div>
                   </div>
+                  {item.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button
+                        disabled={busyId === item.reminderId}
+                        onClick={() => handleDose(item, 'taken')}
+                        className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold disabled:opacity-60"
+                      >
+                        Taken
+                      </button>
+                      <button
+                        disabled={busyId === item.reminderId}
+                        onClick={() => handleDose(item, 'snooze')}
+                        className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold disabled:opacity-60"
+                      >
+                        Snooze 10 min
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -210,7 +257,7 @@ const Dashboard = () => {
             </div>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stats?.weekly_trends || weeklyAdherenceData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={stats?.weekly_trends || []} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colorAdherence" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#2563EB" stopOpacity={0.3}/>
@@ -245,6 +292,9 @@ const Dashboard = () => {
                 <Brain size={18} />
               </div>
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">AI Prediction</h3>
+              {prediction?.fallback && (
+                <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">Estimate only - AI service unavailable</span>
+              )}
             </div>
             
             <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-800/50 p-4 rounded-xl border dark:border-slate-700 mb-4 shadow-sm">
@@ -254,21 +304,21 @@ const Dashboard = () => {
                   prediction?.risk_level === 'Low' ? 'text-emerald-500' : 'text-amber-500'
                 }`}>
                   {prediction?.risk_level === 'Low' ? <CheckCircle size={12}/> : <AlertTriangle size={12}/>}
-                  {prediction?.risk_level || 'Low'}
+                  {prediction?.risk_level || '--'}
                 </span>
               </div>
               <div className="text-2xl font-bold text-slate-800 dark:text-white">
-                {prediction ? Math.round(prediction.missed_dose_probability * 100) : 12}%
+                {prediction ? `${Math.round(prediction.missed_dose_probability * 100)}%` : '--'}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
-                {prediction?.recommendation || 'Based on behavior trends over last 30 days.'}
+                {prediction?.recommendation || 'No prediction available yet.'}
               </p>
             </div>
 
             <div className="space-y-3">
               {[
-                { label: 'Suggested Best Time', val: stats?.best_time || '08:00 AM', icon: <Clock size={14}/> },
-                { label: 'Worst Time', val: stats?.worst_time || '02:00 PM', icon: <AlertTriangle size={14}/> }
+                { label: 'Suggested Best Time', val: stats?.best_time || '--', icon: <Clock size={14}/> },
+                { label: 'Worst Time', val: stats?.worst_time || '--', icon: <AlertTriangle size={14}/> }
               ].map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between text-xs border-b dark:border-slate-700/50 pb-2">
                   <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">{item.icon} {item.label}</span>
@@ -285,13 +335,13 @@ const Dashboard = () => {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={stats?.medicine_distribution || medicineDistribution}
+                    data={stats?.medicine_distribution || []}
                     innerRadius={50}
                     outerRadius={70}
                     paddingAngle={5}
                     dataKey="value"
                   >
-                    {(stats?.medicine_distribution || medicineDistribution).map((entry, index) => (
+                    {(stats?.medicine_distribution || []).map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
@@ -300,7 +350,7 @@ const Dashboard = () => {
               </ResponsiveContainer>
             </div>
             <div className="grid grid-cols-2 gap-2 mt-2">
-              {(stats?.medicine_distribution || medicineDistribution).map((item, idx) => (
+              {(stats?.medicine_distribution || []).map((item, idx) => (
                 <div key={idx} className="flex items-center gap-1.5 text-xs">
                   <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }}></div>
                   <span className="text-slate-500 dark:text-slate-400 font-medium">{item.name}</span>
@@ -313,11 +363,10 @@ const Dashboard = () => {
           <div className="glass p-6 rounded-2xl dark:bg-black dark:border-slate-800 border-white/60 shadow-sm">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Recent Activity</h3>
             <div className="space-y-4 text-xs font-medium relative before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-100 dark:before:bg-slate-800">
-              {(stats?.recent_activity || [
-                { text: 'Took Vitamin D3', time: '08:05 AM', color: 'bg-emerald-500' },
-                { text: 'Missed Lisinopril', time: '08:00 AM', color: 'bg-red-500' },
-                { text: 'Added Amoxicillin', time: 'Yesterday', color: 'bg-primary' },
-              ]).map((act, idx) => (
+              {(stats?.recent_activity || []).length === 0 && (
+                <p className="text-slate-400 pl-6">No recent activity yet.</p>
+              )}
+              {(stats?.recent_activity || []).map((act, idx) => (
                 <div key={idx} className="flex items-center justify-between pl-6 relative">
                   <div className={`absolute left-0 w-4 h-4 ${act.color} border-2 border-white dark:border-slate-900 rounded-full`}></div>
                   <span className="text-slate-700 dark:text-slate-300">{act.text}</span>

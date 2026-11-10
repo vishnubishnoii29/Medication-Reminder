@@ -3,17 +3,19 @@ import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import axios from 'axios';
 import { API_BASE } from '../config/api';
-import { Settings as SettingsIcon, User, Bell, Shield, Moon, Sun, 
-  Smartphone, Globe, Volume2, Database, LogOut
+import { getThemePref, applyTheme } from '../config/theme';
+import { Settings as SettingsIcon, User, Bell, Moon, Sun, 
+  Smartphone, Globe, Volume2, LogOut
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const Settings = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('darkMode') === 'true';
-  });
+  const [themePref, setThemePref] = useState(getThemePref);
+  const [notifPermission, setNotifPermission] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
   const [notifications, setNotifications] = useState({
     email: true,
     push: true,
@@ -39,12 +41,10 @@ const Settings = () => {
           setEmail(userData.email);
           setNotifications(userData.settings?.notifications || { email: true, push: true, sms: false, sound: true });
           
-          // Prefer local storage for dark mode to prevent flipping
-          const localDark = localStorage.getItem('darkMode');
-          if (localDark !== null) {
-            setDarkMode(localDark === 'true');
-          } else {
-            setDarkMode(userData.settings?.theme === 'dark');
+          // Prefer the locally stored preference to prevent flipping
+          if (localStorage.getItem('theme') === null && userData.settings?.theme) {
+            setThemePref(userData.settings.theme);
+            applyTheme(userData.settings.theme);
           }
         }
       } catch (err) {
@@ -55,21 +55,22 @@ const Settings = () => {
     fetchUser();
   }, []);
 
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [darkMode]);
+  const chooseTheme = (pref) => {
+    setThemePref(pref);
+    applyTheme(pref);
+  };
+
+  const enableBrowserNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    const result = await Notification.requestPermission();
+    setNotifPermission(result);
+    if (result === 'granted') toast.success('Browser notifications enabled');
+  };
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: <User size={18} /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell size={18} /> },
-    { id: 'appearance', label: 'Appearance', icon: <Moon size={18} /> },
-    { id: 'devices', label: 'Connected Devices', icon: <Smartphone size={18} /> },
-    { id: 'privacy', label: 'Privacy & Security', icon: <Shield size={18} /> },
-    { id: 'data', label: 'Data Export', icon: <Database size={18} /> }
+    { id: 'appearance', label: 'Appearance', icon: <Moon size={18} /> }
   ];
 
   const handleToggle = (key) => {
@@ -139,18 +140,6 @@ const Settings = () => {
               <div className="space-y-6">
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-6">Profile Information</h2>
                 
-                <div className="flex items-center gap-6 pb-6 border-b border-slate-100">
-                  <div className="w-24 h-24 rounded-2xl bg-gradient-premium flex items-center justify-center text-white text-3xl font-bold shadow-lg">
-                    U
-                  </div>
-                  <div>
-                    <button className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-sm font-semibold transition-colors mb-2">
-                      Change Avatar
-                    </button>
-                    <p className="text-xs text-slate-500 font-medium">JPG, GIF or PNG. Max size of 800K</p>
-                  </div>
-                </div>
-
                 <div className="grid md:grid-cols-2 gap-6">
                   <div>
                     <label className="text-sm font-medium text-slate-700 block mb-2">Full Name</label>
@@ -159,10 +148,6 @@ const Settings = () => {
                   <div>
                     <label className="text-sm font-medium text-slate-700 block mb-2">Email Address</label>
                     <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50 dark:bg-black dark:text-white" />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium text-slate-700 block mb-2">Phone Number</label>
-                    <input type="tel" defaultValue="+1 (555) 000-0000" className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50" placeholder="Coming soon..." />
                   </div>
                   <div>
                     <label className="text-sm font-medium text-slate-700 block mb-2">Timezone</label>
@@ -192,7 +177,7 @@ const Settings = () => {
                           name,
                           settings: {
                             notifications,
-                            theme: darkMode ? 'dark' : 'light',
+                            theme: themePref,
                             timezone
                           }
                         }, {
@@ -219,11 +204,24 @@ const Settings = () => {
               <div className="space-y-6">
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-6">Notification Preferences</h2>
                 
+                {notifPermission !== 'unsupported' && (
+                  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-black border border-slate-100 dark:border-slate-700 rounded-2xl">
+                    <div>
+                      <h4 className="font-bold text-slate-800 dark:text-white">Browser Notifications</h4>
+                      <p className="text-xs text-slate-500 font-medium">
+                        {notifPermission === 'granted' ? 'Enabled on this browser.' : notifPermission === 'denied' ? 'Blocked. Allow notifications for this site in your browser settings.' : 'Show a system notification when a dose is due.'}
+                      </p>
+                    </div>
+                    {notifPermission === 'default' && (
+                      <button onClick={enableBrowserNotifications} className="px-4 py-2 bg-gradient-premium text-white rounded-xl text-sm font-semibold">Enable</button>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-4">
                   {[
                     { key: 'push', title: 'Push Notifications', desc: 'Receive alerts directly on your device', icon: <Bell size={20} className="text-blue-500" /> },
                     { key: 'email', title: 'Email Alerts', desc: 'Get daily summaries and missed dose warnings via email', icon: <Globe size={20} className="text-purple-500" /> },
-                    { key: 'sms', title: 'SMS Reminders', desc: 'Receive critical medication reminders via text message', icon: <Smartphone size={20} className="text-emerald-500" /> },
                     { key: 'sound', title: 'Notification Sounds', desc: 'Play sounds for reminders and alerts', icon: <Volume2 size={20} className="text-amber-500" /> }
                   ].map(item => (
                     <div key={item.key} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-black border border-slate-100 dark:border-slate-700 rounded-2xl">
@@ -256,37 +254,22 @@ const Settings = () => {
                 <div>
                   <h4 className="text-sm font-bold text-slate-800 dark:text-white mb-4">Theme Preference</h4>
                   <div className="grid grid-cols-3 gap-4">
-                    <button 
-                      onClick={() => setDarkMode(false)}
-                      className={`p-4 rounded-2xl border-2 transition-all flex flex-col items-center gap-3 ${!darkMode ? 'border-primary bg-primary/5' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
-                    >
-                      <Sun size={24} className={!darkMode ? 'text-primary' : 'text-slate-400'} />
-                      <span className="font-bold text-slate-700 text-sm">Light</span>
-                    </button>
-                    <button 
-                      onClick={() => setDarkMode(true)}
-                      className={`p-4 rounded-2xl border-2 transition-all flex flex-col items-center gap-3 ${darkMode ? 'border-primary bg-primary/5' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
-                    >
-                      <Moon size={24} className={darkMode ? 'text-primary' : 'text-slate-400'} />
-                      <span className="font-bold text-slate-700 text-sm">Dark</span>
-                    </button>
-                    <button className="p-4 rounded-2xl border-2 border-slate-200 hover:border-slate-300 bg-slate-50 transition-all flex flex-col items-center gap-3">
-                      <Smartphone size={24} className="text-slate-400" />
-                      <span className="font-bold text-slate-700 text-sm">System</span>
-                    </button>
+                    {[
+                      { id: 'light', label: 'Light', icon: Sun },
+                      { id: 'dark', label: 'Dark', icon: Moon },
+                      { id: 'system', label: 'System', icon: Smartphone },
+                    ].map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        onClick={() => chooseTheme(id)}
+                        className={`p-4 rounded-2xl border-2 transition-all flex flex-col items-center gap-3 ${themePref === id ? 'border-primary bg-primary/5' : 'border-slate-200 hover:border-slate-300 bg-slate-50'}`}
+                      >
+                        <Icon size={24} className={themePref === id ? 'text-primary' : 'text-slate-400'} />
+                        <span className="font-bold text-slate-700 text-sm">{label}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
-              </div>
-            )}
-
-            {/* Other tabs placeholders */}
-            {(activeTab === 'devices' || activeTab === 'privacy' || activeTab === 'data') && (
-              <div className="flex flex-col items-center justify-center h-full text-center space-y-4 py-20">
-                <div className="w-20 h-20 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-4">
-                  {tabs.find(t => t.id === activeTab)?.icon}
-                </div>
-                <h2 className="text-2xl font-bold text-slate-900">Advanced Features Coming Soon</h2>
-                <p className="text-slate-500 font-medium max-w-md">This section is currently under development and will be available in the next major update.</p>
               </div>
             )}
 
