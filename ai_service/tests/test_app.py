@@ -15,3 +15,14 @@ def test_predict_shape():
     p = body['prediction']
     assert 0 <= p['missed_dose_probability'] <= 1
     assert p['risk_level'] in ('Low', 'Medium', 'High')
+
+
+def test_health_reports_trained_on():
+    body = app.test_client().get('/health').get_json()
+    assert body['trained_on'] in ('real', 'synthetic')
+
+
+def test_removed_stub_endpoints_404():
+    c = app.test_client()
+    assert c.post('/api/chat', json={}).status_code == 404
+    assert c.get('/api/analytics').status_code == 404

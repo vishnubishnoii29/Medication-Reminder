@@ -37,3 +37,6 @@ __pycache__/
 *.env
 !.env.example
 !**/.env.example
+
+# Exported training data
+adherence.csv

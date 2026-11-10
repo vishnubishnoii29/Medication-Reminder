@@ -1,12 +1,12 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-import random
 import os
 
 app = Flask(__name__)
 CORS(app)
 
 import pickle
+import json
 from datetime import datetime
 
 # Load the trained ML model
@@ -20,9 +20,19 @@ if os.path.exists(model_path):
     except Exception as e:
         print(f"[ERROR] Failed to load model: {e}")
 
+# Sidecar metadata written by train_model.py ('real' or 'synthetic')
+trained_on = 'synthetic'
+meta_path = os.path.join(os.path.dirname(__file__), 'model_meta.json')
+if os.path.exists(meta_path):
+    try:
+        with open(meta_path) as f:
+            trained_on = 'real' if json.load(f).get('trained_on') == 'real' else 'synthetic'
+    except Exception as e:
+        print(f"[ERROR] Failed to read model metadata: {e}")
+
 @app.route('/health')
 def health():
-    return jsonify({"status": "ok", "model_loaded": model is not None})
+    return jsonify({"status": "ok", "model_loaded": model is not None, "trained_on": trained_on})
 
 @app.route('/api/predict', methods=['POST'])
 def predict():
@@ -82,41 +92,6 @@ def predict():
         }
     })
 
-
-@app.route('/api/analytics', methods=['GET'])
-def get_analytics():
-    # Simulate fetching analytics data
-    return jsonify({
-        "success": True,
-        "adherence_rate": 92.5,
-        "weekly_trends": [
-            {"name": "Mon", "percentage": 100},
-            {"name": "Tue", "percentage": 85},
-            {"name": "Wed", "percentage": 100},
-            {"name": "Thu", "percentage": 70},
-            {"name": "Fri", "percentage": 95},
-            {"name": "Sat", "percentage": 100},
-            {"name": "Sun", "percentage": 90}
-        ],
-        "best_time": "08:30 AM",
-        "worst_time": "10:00 PM"
-    })
-
-@app.route('/api/chat', methods=['POST'])
-def chat():
-    data = request.get_json()
-    
-    responses = [
-        "I understand you are asking about your medication. It's important to take it on time.",
-        "Based on your history, you are doing well with adherence.",
-        "If you missed a dose, consult your doctor or check the instruction on the medicine.",
-        "I can help you schedule a reminder for that."
-    ]
-    
-    return jsonify({
-        "success": True,
-        "response": random.choice(responses)
-    })
 
 if __name__ == '__main__':
     debug_mode = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'

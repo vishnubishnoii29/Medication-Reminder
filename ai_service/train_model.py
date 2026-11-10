@@ -1,12 +1,27 @@
+import argparse
+import csv
+import json
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 import pickle
 import os
 from datetime import datetime
 
-def train_and_save_model():
+MIN_REAL_ROWS = 200
+
+
+def load_csv(path):
+    with open(path, newline='') as f:
+        rows = [(float(r['avg_rate']), int(r['hour']), int(r['weekday']), int(r['missed']))
+                for r in csv.DictReader(f)]
+    if not rows:
+        return None
+    a = np.array(rows)
+    return a[:, :3], a[:, 3].astype(int)
+
+
+def synthetic_data():
     print("Generating synthetic data for training...")
-    
     # Generate 1000 samples
     np.random.seed(42)
     n_samples = 1000
@@ -44,8 +59,24 @@ def train_and_save_model():
     
     # Stack features into X
     X = np.column_stack((past_rates, hours, days))
-    y = missed_dose
-    
+    return X, missed_dose
+
+
+def train_and_save_model(csv_path=None):
+    X = y = None
+    trained_on = 'synthetic'
+    if csv_path:
+        data = load_csv(csv_path)
+        if data is not None and len(data[1]) >= MIN_REAL_ROWS and len(set(data[1])) > 1:
+            X, y = data
+            trained_on = 'real'
+            print(f"Training on {len(y)} real rows from {csv_path}")
+        else:
+            n = 0 if data is None else len(data[1])
+            print(f"WARNING: {csv_path} has {n} usable rows (need >= {MIN_REAL_ROWS} with both classes); using synthetic data.")
+    if X is None:
+        X, y = synthetic_data()
+
     print("Training RandomForestClassifier...")
     model = RandomForestClassifier(n_estimators=100, random_state=42)
     model.fit(X, y)
@@ -55,8 +86,13 @@ def train_and_save_model():
     with open(model_path, 'wb') as f:
         pickle.dump(model, f)
         
-    print(f"Model saved successfully to {model_path}")
+    with open(os.path.join(os.path.dirname(__file__), 'model_meta.json'), 'w') as f:
+        json.dump({"trained_on": trained_on, "trained_at": datetime.now().isoformat(), "rows": int(len(y))}, f)
+
+    print(f"Model saved successfully to {model_path} (trained_on={trained_on})")
     print("Model accuracy on training data:", model.score(X, y))
 
 if __name__ == '__main__':
-    train_and_save_model()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--csv', help='adherence.csv from server/scripts/export-adherence.js')
+    train_and_save_model(parser.parse_args().csv)
