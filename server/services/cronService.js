@@ -2,7 +2,8 @@ const cron = require('node-cron');
 const Reminder = require('../models/Reminder');
 const logger = require('../config/logger');
 const { sendEmail } = require('./emailService');
-const { formatTime, DEFAULT_TZ } = require('../utils/timezone');
+const { DEFAULT_TZ } = require('../utils/timezone');
+const { isDue } = require('./schedule');
 
 const init = (io) => {
   // Run every minute
@@ -15,13 +16,8 @@ const init = (io) => {
       const active = await Reminder.find({ status: 'active' })
         .populate('user', 'email name settings');
 
-      const due = active.filter(r => {
-        if (!r.user) return false;
-        const tz = r.user.settings?.timezone || DEFAULT_TZ;
-        if (formatTime(now, tz) !== r.time) return false;
-        // Don't fire twice within the same minute (e.g. after a restart/overlap)
-        return !r.lastTriggered || now - r.lastTriggered > 50 * 1000;
-      });
+      // isDue handles frequency, snooze and the same-minute de-dupe guard
+      const due = active.filter(r => r.user && isDue(r, now, r.user.settings?.timezone || DEFAULT_TZ));
 
       if (due.length === 0) return;
       logger.info(`Found ${due.length} reminders due`);
@@ -55,6 +51,7 @@ const init = (io) => {
 
           // 3. Mark as triggered
           reminder.lastTriggered = now;
+          reminder.snoozedUntil = undefined;
           await reminder.save();
         } catch (reminderErr) {
           logger.error(`Failed to process reminder ${reminder._id}:`, reminderErr);

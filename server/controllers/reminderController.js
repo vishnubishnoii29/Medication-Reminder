@@ -67,3 +67,20 @@ exports.deleteReminder = catchAsync(async (req, res, next) => {
     data: null
   });
 });
+
+// POST /reminders/:id/snooze { minutes }: re-alert after 5, 10 or 15 minutes
+exports.snoozeReminder = catchAsync(async (req, res, next) => {
+  const { minutes } = req.body;
+  if (![5, 10, 15].includes(minutes)) {
+    return next(new AppError('Snooze must be 5, 10 or 15 minutes', 400));
+  }
+
+  const reminder = await Reminder.findOneAndUpdate(
+    { _id: req.params.id, user: req.user.id },
+    { snoozedUntil: new Date(Date.now() + minutes * 60 * 1000) },
+    { returnDocument: 'after' }
+  );
+  if (!reminder) return next(new AppError('No reminder found with that ID', 404));
+
+  res.status(200).json({ status: 'success', data: reminder });
+});
