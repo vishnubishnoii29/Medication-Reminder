@@ -4,12 +4,14 @@ import {
   Bell, Clock, Plus, Filter, Edit2, Trash2, 
   X, AlertTriangle, Volume2, Mail, Smartphone
 } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
 import ErrorState from '../components/ErrorState';
 import adherenceApi from '../config/adherenceApi';
+
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const Reminders = () => {
   const [reminders, setReminders] = useState([]);
@@ -23,7 +25,12 @@ const Reminders = () => {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [reminderToDelete, setReminderToDelete] = useState(null);
 
-  const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm();
+  const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm();
+  const [customDays, setCustomDays] = useState([]);
+  const frequency = useWatch({ control, name: 'frequency' });
+
+  const toggleDay = (day) =>
+    setCustomDays(prev => (prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort((a, b) => a - b)));
 
   const token = localStorage.getItem('token');
 
@@ -79,9 +86,14 @@ const Reminders = () => {
   }, [fetchData]);
 
   const onSubmit = async (data) => {
+    if (data.frequency === 'custom' && customDays.length === 0) {
+      toast.error('Choose at least one day for a custom schedule');
+      return;
+    }
     setLoading(true);
     // Convert time from 24h input to 12h AM/PM string for cron matching
     const payload = { ...data, time: to12h(data.time) };
+    if (data.frequency === 'custom') payload.daysOfWeek = customDays;
     try {
       if (editingReminder) {
         await axios.put(`${API_BASE}/api/v1/reminders/${editingReminder._id}`, payload, {
@@ -96,6 +108,7 @@ const Reminders = () => {
       }
       setModalOpen(false);
       reset();
+      setCustomDays([]);
       setEditingReminder(null);
       fetchData();
     } catch (err) {
@@ -113,6 +126,7 @@ const Reminders = () => {
     setValue('medicine', reminder.medicine?._id || reminder.medicine);
     setValue('time', to24h(reminder.time)); // convert back to 24h for <input type="time">
     setValue('frequency', reminder.frequency);
+    setCustomDays(reminder.daysOfWeek || []);
     setValue('notificationMethod', reminder.notificationMethod);
     setValue('priority', reminder.priority);
   };
@@ -164,7 +178,7 @@ const Reminders = () => {
           <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">Smart scheduling with AI-optimized notification times.</p>
         </div>
         <button 
-          onClick={() => { setModalOpen(true); setEditingReminder(null); reset(); }}
+          onClick={() => { setModalOpen(true); setEditingReminder(null); reset(); setCustomDays([]); }}
           className="px-6 py-3 bg-gradient-premium text-white rounded-xl font-semibold shadow-lg shadow-primary/20 hover:shadow-primary/30 transition-all flex items-center gap-2 hover:-translate-y-0.5"
         >
           <Plus size={20} /> Create Reminder
@@ -236,7 +250,9 @@ const Reminders = () => {
                     <div className="text-slate-500 dark:text-slate-400 text-xs font-medium space-x-2">
                       <span className="text-primary font-bold">{reminder.time}</span>
                       <span>•</span>
-                      <span>{reminder.frequency}</span>
+                      <span>{reminder.frequency === 'custom' && reminder.daysOfWeek?.length
+                        ? reminder.daysOfWeek.map(d => DAY_LABELS[d]).join(', ')
+                        : reminder.frequency}</span>
                       <span>•</span>
                       <span>Med: {reminder.medicine?.name}</span>
                     </div>
@@ -342,8 +358,25 @@ const Reminders = () => {
                       <option value="daily">Daily</option>
                       <option value="weekly">Weekly</option>
                       <option value="monthly">Monthly</option>
+                      <option value="custom">Custom days</option>
                     </select>
-                    <p className="text-xs text-slate-400 mt-1">Custom runs daily for now.</p>
+                    {frequency === 'custom' && (
+                      <div className="flex flex-wrap gap-1.5 mt-3" role="group" aria-label="Days of the week">
+                        {DAY_LABELS.map((label, day) => (
+                          <button
+                            type="button"
+                            key={label}
+                            onClick={() => toggleDay(day)}
+                            aria-pressed={customDays.includes(day)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                              customDays.includes(day)
+                                ? 'bg-primary text-white border-primary'
+                                : 'bg-white/50 dark:bg-slate-800/50 text-slate-500 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >{label}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 

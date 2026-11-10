@@ -5,7 +5,7 @@ const pick = require('../utils/pick');
 const Medicine = require('../models/Medicine');
 const AdherenceLog = require('../models/AdherenceLog');
 
-const ALLOWED = ['medicine', 'title', 'time', 'frequency', 'notificationMethod', 'priority', 'status'];
+const ALLOWED = ['medicine', 'title', 'time', 'frequency', 'daysOfWeek', 'notificationMethod', 'priority', 'status'];
 
 // A reminder may only point at one of the caller's own medicines.
 const ownsMedicine = (medicineId, userId) => Medicine.exists({ _id: medicineId, user: userId });
@@ -38,6 +38,17 @@ exports.updateReminder = catchAsync(async (req, res, next) => {
   const body = pick(req.body, ALLOWED);
   if (body.medicine && !(await ownsMedicine(body.medicine, req.user.id))) {
     return next(new AppError('Please choose one of your own medicines', 400));
+  }
+
+  // Update validators don't see the stored document, so check the custom-days rule on the merged values
+  const existing = await Reminder.findOne({ _id: req.params.id, user: req.user.id });
+  if (!existing) {
+    return next(new AppError('No reminder found with that ID', 404));
+  }
+  const frequency = body.frequency ?? existing.frequency;
+  const days = body.daysOfWeek ?? existing.daysOfWeek;
+  if (frequency === 'custom' && !(days && days.length)) {
+    return next(new AppError('Choose at least one day for a custom schedule', 400));
   }
 
   const reminder = await Reminder.findOneAndUpdate(
