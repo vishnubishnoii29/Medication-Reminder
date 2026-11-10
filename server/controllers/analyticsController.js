@@ -3,7 +3,7 @@ const aiService = require('../services/aiService');
 const Reminder = require('../models/Reminder');
 const AdherenceLog = require('../models/AdherenceLog');
 const Medicine = require('../models/Medicine');
-const { dateKey, formatTime, weekdayInTz, DEFAULT_TZ } = require('../utils/timezone');
+const { dateKey, formatTime, weekdayInTz, hourInTz, DEFAULT_TZ } = require('../utils/timezone');
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -146,8 +146,17 @@ exports.getAIPrediction = catchAsync(async (req, res) => {
     pastRates.push(total > 0 ? parseFloat((taken / total).toFixed(2)) : 0.9); // Default to 0.9 if no data
   }
 
-  // Only what the model uses: the three weekly rates (hour/weekday come from the service's clock)
-  const userData = { userId: req.user.id, past_adherence_rates: pastRates };
+  // What the model uses: the three weekly rates plus the hour and weekday in the USER's timezone
+  // (the AI service runs in UTC, so its own clock would be wrong for most users). The model
+  // counts weekdays from Monday = 0, JavaScript from Sunday = 0.
+  const tz = req.user.settings?.timezone || DEFAULT_TZ;
+  const nowForModel = new Date();
+  const userData = {
+    userId: req.user.id,
+    past_adherence_rates: pastRates,
+    hour: hourInTz(nowForModel, tz),
+    day_of_week: (weekdayInTz(nowForModel, tz) + 6) % 7
+  };
 
   const prediction = await aiService.getPrediction(userData);
 

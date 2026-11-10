@@ -1,6 +1,7 @@
 const express = require('express');
 const chatController = require('../../controllers/chatController');
 const authController = require('../../controllers/authController');
+const { chatLimiter } = require('../../middleware/rateLimiters');
 
 const router = express.Router();
 
@@ -17,6 +18,6 @@ router
 
 router
   .route('/:sessionId/messages')
-  .post(chatController.sendMessage);
+  .post(chatLimiter, chatController.sendMessage);
 
 module.exports = router;

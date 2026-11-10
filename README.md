@@ -122,6 +122,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 | medimind-server | `MONGO_URI` | Atlas connection string |
 | medimind-server | `CLIENT_URL` | URL of `medimind-web` |
 | medimind-server | `PYTHON_AI_URL` | URL of `medimind-ai` |
+| medimind-server and medimind-ai | `AI_SERVICE_KEY` | Same secret on both; the AI service refuses callers without it |
 | medimind-server | `GEMINI_API_KEY` | Google AI Studio key (chatbot) |
 | medimind-server | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional; enables Web Push. Generate with `npx web-push generate-vapid-keys`; `VAPID_SUBJECT` is `mailto:you@example.com`. |
 | medimind-server | `BREVO_API_KEY`, `EMAIL_FROM` | Optional; emails are only logged if unset. (Render's free tier blocks SMTP, so use the Brevo API, not Gmail SMTP.) |

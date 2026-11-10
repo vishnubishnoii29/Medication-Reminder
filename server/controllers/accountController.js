@@ -22,6 +22,5 @@ exports.deleteMe = catchAsync(async (req, res, next) => {
 
   await accountService.deleteAccount(user._id);
 
-  res.cookie('jwt', 'loggedout', { expires: new Date(Date.now() + 10 * 1000), httpOnly: true });
   res.status(204).send();
 });

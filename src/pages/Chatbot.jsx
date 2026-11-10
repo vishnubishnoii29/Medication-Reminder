@@ -353,6 +353,7 @@ const Chatbot = () => {
             <input 
               type="text" 
               placeholder="Ask me anything about your health..." 
+              maxLength={2000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -369,6 +370,9 @@ const Chatbot = () => {
               <Send size={18} />
             </button>
           </div>
+          <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
+            AI assistant, not a doctor. It can make mistakes and does not replace medical advice. In an emergency call your local emergency number.
+          </p>
         </div>
       </div>
     </div>

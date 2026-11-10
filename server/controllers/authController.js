@@ -9,20 +9,14 @@ const { isValidTimezone } = require('../utils/timezone');
 
 const signToken = id => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '90d'
+    expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 };
 
+// The app sends the token as `Authorization: Bearer ...` (kept in localStorage), so no cookie is
+// set: an unused auth cookie would only add a cross-site request forgery surface.
 const createSendToken = (user, statusCode, res) => {
   const token = signToken(user._id);
-
-  const cookieOptions = {
-    expires: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
-    httpOnly: true
-  };
-  if (process.env.NODE_ENV === 'production') cookieOptions.secure = true;
-
-  res.cookie('jwt', token, cookieOptions);
 
   // Remove password from output
   user.password = undefined;
@@ -113,21 +107,26 @@ exports.login = catchAsync(async (req, res, next) => {
   createSendToken(user, 200, res);
 });
 
-exports.logout = (req, res) => {
-  res.cookie('jwt', 'loggedout', {
-    expires: new Date(Date.now() + 10 * 1000),
-    httpOnly: true
-  });
+// Logging out invalidates every token issued before now. The call is public so a client with an
+// expired or bad token can still "log out" locally; a valid token additionally revokes the rest.
+exports.logout = catchAsync(async (req, res) => {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer')) {
+    try {
+      const decoded = jwt.verify(header.split(' ')[1], process.env.JWT_SECRET);
+      await User.updateOne({ _id: decoded.id }, { tokensInvalidBefore: new Date() });
+    } catch {
+      // bad or expired token: nothing to revoke
+    }
+  }
   res.status(200).json({ status: 'success' });
-};
+});
 
 // FIX: jwt.verify wrapped in try/catch so synchronous throws don't escape catchAsync
 exports.protect = catchAsync(async (req, res, next) => {
   let token;
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
     token = req.headers.authorization.split(' ')[1];
-  } else if (req.cookies?.jwt) {
-    token = req.cookies.jwt;
   }
 
   if (!token) {
@@ -149,6 +148,9 @@ exports.protect = catchAsync(async (req, res, next) => {
 
   if (currentUser.changedPasswordAfter(decoded.iat)) {
     return next(new AppError('User recently changed password! Please log in again.', 401));
+  }
+  if (currentUser.tokensInvalidBefore && decoded.iat <= Math.floor(currentUser.tokensInvalidBefore.getTime() / 1000)) {
+    return next(new AppError('You have been logged out. Please log in again.', 401));
   }
 
   req.user = currentUser;

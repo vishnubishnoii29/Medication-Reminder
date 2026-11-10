@@ -53,7 +53,9 @@ ${t.text}`;
 exports.getPrediction = async (userData) => {
   try {
     const response = await axios.post(`${PYTHON_AI_URL}/api/predict`, userData, {
-      timeout: 60000 // allow a Render free-tier cold start (~30-50s)
+      timeout: 60000, // allow a Render free-tier cold start (~30-50s)
+      // Shared secret so only this server can use the AI service (unset = open, for local dev)
+      headers: process.env.AI_SERVICE_KEY ? { 'X-AI-Key': process.env.AI_SERVICE_KEY } : {}
     });
     return response.data;
   } catch (error) {
@@ -63,11 +65,12 @@ exports.getPrediction = async (userData) => {
     return {
       success: true,
       prediction: {
-        missed_dose_probability: 0.15,
-        risk_level: "Low",
-        confidence: 0.85,
-        recommendation: "Your adherence is good. Maintain schedule.",
+        missed_dose_probability: null,
+        risk_level: "Unavailable",
+        confidence: null, // no model ran, so there is nothing to be confident about
+        recommendation: "Prediction is unavailable right now. Keep following your schedule.",
         using_real_ai: false,
+        trained_on: null,
         fallback: true // canned estimate: the AI service could not be reached
       }
     };

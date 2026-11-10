@@ -3,6 +3,9 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const pick = require('../utils/pick');
 
+const FILTERABLE = ['status', 'type', 'priority', 'frequency'];
+const SORTABLE = ['name', 'createdAt', 'updatedAt', 'priority', 'status'];
+const MAX_LIMIT = 100;
 const ALLOWED = ['name', 'dosage', 'type', 'frequency', 'instruction', 'priority', 'inventory', 'notes', 'status'];
 
 exports.createMedicine = catchAsync(async (req, res) => {
@@ -15,27 +18,25 @@ exports.createMedicine = catchAsync(async (req, res) => {
 });
 
 exports.getAllMedicines = catchAsync(async (req, res) => {
-  // Advanced filtering can be added here
-  const queryObj = { ...req.query };
-  const excludedFields = ['page', 'sort', 'limit', 'fields'];
-  excludedFields.forEach(el => delete queryObj[el]);
+  // Only these fields can be filtered on, and only by a plain string value
+  const queryObj = {};
+  FILTERABLE.forEach(field => {
+    if (typeof req.query[field] === 'string') queryObj[field] = req.query[field];
+  });
 
   // Find medicines belonging to current user
   queryObj.user = req.user.id;
 
   let query = Medicine.find(queryObj);
 
-  // Sorting
-  if (req.query.sort) {
-    const sortBy = req.query.sort.split(',').join(' ');
-    query = query.sort(sortBy);
-  } else {
-    query = query.sort('-createdAt');
-  }
+  // Sorting (a repeated ?sort=a&sort=b arrives as an array, so only accept a string)
+  const sortParam = typeof req.query.sort === 'string' ? req.query.sort : '';
+  const sortFields = sortParam.split(',').filter(f => SORTABLE.includes(f.replace(/^-/, '')));
+  query = query.sort(sortFields.length ? sortFields.join(' ') : '-createdAt');
 
-  // Pagination
-  const page = req.query.page * 1 || 1;
-  const limit = req.query.limit * 1 || 100;
+  // Pagination: positive whole numbers, at most MAX_LIMIT per page
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(req.query.limit, 10) || 100));
   const skip = (page - 1) * limit;
   query = query.skip(skip).limit(limit);
 

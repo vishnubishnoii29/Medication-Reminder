@@ -38,4 +38,11 @@ const calendarInTz = (date, tz) => {
   return { year, month, day, daysInMonth: new Date(Date.UTC(year, month, 0)).getUTCDate() };
 };
 
-module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey, weekdayInTz, calendarInTz };
+// Hour of day (0-23) in the given timezone
+const hourInTz = (date, tz) => {
+  const timeZone = isValidTimezone(tz) ? tz : DEFAULT_TZ;
+  const hour = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(date);
+  return Number(hour) % 24;
+};
+
+module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey, weekdayInTz, calendarInTz, hourInTz };

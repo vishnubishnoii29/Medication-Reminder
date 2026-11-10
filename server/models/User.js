@@ -17,6 +17,11 @@ const userSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Please provide a password'],
     minlength: 8,
+    // bcrypt ignores everything after 72 bytes, so longer passwords would silently weaken
+    validate: {
+      validator: (value) => Buffer.byteLength(value, 'utf8') <= 72,
+      message: 'Password must be at most 72 bytes (about 72 characters).'
+    },
     select: false
   },
   role: {
@@ -29,6 +34,8 @@ const userSchema = new mongoose.Schema({
     default: 35
   },
   passwordChangedAt: Date,
+  // Set on logout: tokens issued before this moment are no longer accepted
+  tokensInvalidBefore: Date,
   passwordResetToken: { type: String, select: false },
   passwordResetExpires: { type: Date, select: false },
   // Absent on accounts created before verification existed; those count as verified.
@@ -62,7 +69,7 @@ const userSchema = new mongoose.Schema({
 });
 
 // Never serialise credentials or one-time tokens, even when they were just set on the document
-const HIDDEN_FIELDS = ['password', 'passwordResetToken', 'passwordResetExpires', 'emailVerificationToken', 'emailVerificationExpires'];
+const HIDDEN_FIELDS = ['password', 'tokensInvalidBefore','passwordResetToken', 'passwordResetExpires', 'emailVerificationToken', 'emailVerificationExpires'];
 userSchema.set('toJSON', {
   transform: (doc, ret) => {
     HIDDEN_FIELDS.forEach(field => delete ret[field]);

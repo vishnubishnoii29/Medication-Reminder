@@ -295,6 +295,9 @@ const Dashboard = () => {
               {prediction?.fallback && (
                 <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">Estimate only - AI service unavailable</span>
               )}
+              {prediction && !prediction.fallback && prediction.trained_on !== 'real' && (
+                <span className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">Estimate - model trained on sample data</span>
+              )}
             </div>
             
             <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-800/50 p-4 rounded-xl border dark:border-slate-700 mb-4 shadow-sm">
@@ -308,7 +311,7 @@ const Dashboard = () => {
                 </span>
               </div>
               <div className="text-2xl font-bold text-slate-800 dark:text-white">
-                {prediction ? `${Math.round(prediction.missed_dose_probability * 100)}%` : '--'}
+                {prediction?.missed_dose_probability != null ? `${Math.round(prediction.missed_dose_probability * 100)}%` : '--'}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
                 {prediction?.recommendation || 'No prediction available yet.'}
