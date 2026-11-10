@@ -3,6 +3,7 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const pick = require('../utils/pick');
 const Medicine = require('../models/Medicine');
+const AdherenceLog = require('../models/AdherenceLog');
 
 const ALLOWED = ['medicine', 'title', 'time', 'frequency', 'notificationMethod', 'priority', 'status'];
 
@@ -73,6 +74,15 @@ exports.snoozeReminder = catchAsync(async (req, res, next) => {
   const { minutes } = req.body;
   if (![5, 10, 15].includes(minutes)) {
     return next(new AppError('Snooze must be 5, 10 or 15 minutes', 400));
+  }
+
+  const current = await Reminder.findOne({ _id: req.params.id, user: req.user.id });
+  if (!current) return next(new AppError('No reminder found with that ID', 404));
+  // Snoozing a dose that is already taken would re-fire it and double-count stock
+  if (current.lastTriggered && await AdherenceLog.exists({
+    reminder: current._id, scheduledFor: current.lastTriggered, status: 'taken'
+  })) {
+    return next(new AppError('That dose is already taken', 409));
   }
 
   const reminder = await Reminder.findOneAndUpdate(

@@ -150,6 +150,7 @@ Reminder times are stored as wall-clock strings (e.g. `08:00 AM`) and evaluated 
 2. The user confirms with **Taken** (or **Snooze**). Taken writes one `AdherenceLog` per fired dose and uses one unit of the medicine's inventory.
 3. If nothing is confirmed within `MISSED_GRACE_MINUTES` (default 60), the dose is logged as `missed`.
 4. Analytics and the AI risk estimate read these logs. `custom` frequency currently runs daily; SMS and Web Push (alerts while the tab is closed) are not implemented.
+5. Known limitations: a snoozed reminder logs only its latest firing (the original firing is not recorded as missed), and around daylight-saving changes a time inside the skipped hour is not fired that day while a time in the repeated hour can fire twice.
 
 ### Retraining the model
 The shipped `model.pkl` is trained on synthetic data (`/health` reports `trained_on`). Once you have real logs: `cd server && node scripts/export-adherence.js ../ai_service/adherence.csv`, then `cd ai_service && python train_model.py --csv adherence.csv`. It needs at least 200 rows with both outcomes, otherwise it falls back to synthetic data.

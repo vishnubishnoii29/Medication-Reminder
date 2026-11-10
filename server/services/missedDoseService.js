@@ -6,6 +6,8 @@ const LOOKBACK_MS = 48 * 60 * 60 * 1000; // don't retroactively mark very old fi
 // Inserts a `missed` log for every fired dose that got no answer within the grace period.
 // Idempotent: the upsert is keyed on (reminder, scheduledFor) and never overwrites an existing
 // log, so a `taken` dose stays taken and re-running adds nothing. Returns the number inserted.
+exports.LOOKBACK_MS = LOOKBACK_MS;
+
 exports.markMissed = async (now = new Date(), graceMinutes = 60) => {
   const reminders = await Reminder.find({
     status: 'active',
@@ -22,6 +24,6 @@ exports.markMissed = async (now = new Date(), graceMinutes = 60) => {
       update: { $setOnInsert: { user: r.user, date: r.lastTriggered, status: 'missed' } },
       upsert: true
     }
-  })));
+  })), { ordered: false }); // one raced duplicate must not skip the rest of the batch
   return result.upsertedCount;
 };
