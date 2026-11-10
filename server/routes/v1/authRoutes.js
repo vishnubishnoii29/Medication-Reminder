@@ -1,5 +1,6 @@
 const express = require('express');
 const authController = require('../../controllers/authController');
+const accountController = require('../../controllers/accountController');
 
 const router = express.Router();
 
@@ -14,5 +15,7 @@ router.patch('/resetpassword/:token', authController.resetPassword);
 router.use(authController.protect);
 router.get('/me', authController.getMe);
 router.patch('/updateMe', authController.updateMe);
+router.get('/export', accountController.exportMyData);
+router.delete('/me', accountController.deleteMe);
 
 module.exports = router;

@@ -5,9 +5,10 @@ import axios from 'axios';
 import { API_BASE } from '../config/api';
 import { getThemePref, applyTheme } from '../config/theme';
 import { Settings as SettingsIcon, User, Bell, Moon, Sun, 
-  Smartphone, Globe, Volume2, LogOut
+  Smartphone, Globe, Volume2, LogOut, ShieldCheck
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import DataPrivacyPanel from '../components/DataPrivacyPanel';
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -70,7 +71,8 @@ const Settings = () => {
   const tabs = [
     { id: 'profile', label: 'Profile', icon: <User size={18} /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell size={18} /> },
-    { id: 'appearance', label: 'Appearance', icon: <Moon size={18} /> }
+    { id: 'appearance', label: 'Appearance', icon: <Moon size={18} /> },
+    { id: 'data', label: 'Data & Privacy', icon: <ShieldCheck size={18} /> }
   ];
 
   const handleToggle = (key) => {
@@ -245,6 +247,9 @@ const Settings = () => {
                 </div>
               </div>
             )}
+
+            {/* Data & Privacy Tab */}
+            {activeTab === 'data' && <DataPrivacyPanel />}
 
             {/* Appearance Tab */}
             {activeTab === 'appearance' && (
