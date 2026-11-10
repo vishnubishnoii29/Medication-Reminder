@@ -53,7 +53,7 @@ ${t.text}`;
 exports.getPrediction = async (userData) => {
   try {
     const response = await axios.post(`${PYTHON_AI_URL}/api/predict`, userData, {
-      timeout: 5000 // 5 second timeout
+      timeout: 60000 // allow a Render free-tier cold start (~30-50s)
     });
     return response.data;
   } catch (error) {
@@ -66,7 +66,8 @@ exports.getPrediction = async (userData) => {
         missed_dose_probability: 0.15,
         risk_level: "Low",
         confidence: 0.85,
-        recommendation: "Your adherence is good. Maintain schedule."
+        recommendation: "Your adherence is good. Maintain schedule.",
+        using_real_ai: false
       }
     };
   }
