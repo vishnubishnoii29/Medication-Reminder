@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'ai_service/.venv', '.mongo']),
+  globalIgnores(['dist', 'ml/.venv', '.mongo']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [

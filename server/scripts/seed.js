@@ -16,6 +16,12 @@ const seedData = async () => {
 
     // Clear existing data (optional, set CLEAR_DB=true to enable)
     if (process.env.CLEAR_DB === 'true') {
+      // Wiping every user is only safe on a local database. For anything else, say so explicitly.
+      const uri = process.env.MONGO_URI || '';
+      const isLocal = !uri || /^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(uri);
+      if (!isLocal && process.env.CONFIRM_CLEAR !== 'yes') {
+        throw new Error('CLEAR_DB would delete ALL data on a remote database. Set CONFIRM_CLEAR=yes if you really mean it.');
+      }
       await User.deleteMany({});
       await Medicine.deleteMany({});
       await Reminder.deleteMany({});
@@ -27,16 +33,16 @@ const seedData = async () => {
     // Define seed users - 2 users only
     const usersData = [
       {
-        name: 'Vishnu',
-        email: 'vishnu1@gmail.com',
-        password: 'Vishnu@123',
+        name: 'Demo User',
+        email: 'demo@medimind.example',
+        password: 'Demo@12345',
         age: 32,
         role: 'user'
       },
       {
-        name: 'Pragya',
-        email: 'prag@gmail.com',
-        password: 'Prag@123',
+        name: 'Sample Patient',
+        email: 'sample@medimind.example',
+        password: 'Sample@12345',
         age: 28,
         role: 'user'
       }
@@ -48,7 +54,7 @@ const seedData = async () => {
 
     // Define medicines for each user with more medicines per user
     const medicinesDataPerUser = [
-      // Vishnu (32) - Comprehensive health profile
+      // Demo User (32) - Comprehensive health profile
       [
         {
           name: 'Metformin',
@@ -131,7 +137,7 @@ const seedData = async () => {
           inventory: { totalQuantity: 60, currentQuantity: 40, alertThreshold: 10 }
         }
       ],
-      // Pragya (28) - Different health profile
+      // Sample Patient (28) - Different health profile
       [
         {
           name: 'Levothyroxine',
@@ -361,8 +367,9 @@ const seedData = async () => {
 
     console.log('\n🚀 AI is now ready to predict dose adherence with real data!');
     console.log('\n📧 Login Credentials:');
-    console.log(`   1. Email: vishnu1@gmail.com, Password: Vishnu@123`);
-    console.log(`   2. Email: prag@gmail.com, Password: Prag@123`);
+    console.log(`   1. Email: demo@medimind.example, Password: Demo@12345`);
+    console.log(`   2. Email: sample@medimind.example, Password: Sample@12345`);
+    console.log('   (public demo accounts with made-up data: never reuse these passwords)');
 
     await mongoose.connection.close();
     console.log('\n✅ Disconnected from MongoDB');

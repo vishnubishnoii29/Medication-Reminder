@@ -1,9 +1,9 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const morgan = require('morgan');
-const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 
 const AppError = require('./utils/appError');
@@ -41,7 +41,6 @@ if (process.env.NODE_ENV === 'development') {
 // Body parser, reading data from body into req.body
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
-app.use(cookieParser());
 
 // Data sanitization against NoSQL query injection (Bug #19)
 // Strips keys starting with '$' or containing '.' from req.body/params/query
@@ -64,7 +63,13 @@ app.use((req, res, next) => {
 });
 
 // Health check (used by Render, CI and uptime monitors) — no auth, no DB
-app.get('/health', (req, res) => res.status(200).json({ status: 'ok', uptime: process.uptime() }));
+// Always 200 (a sleeping host must wake without an error); `db` lets a keyword monitor tell a
+// server that is up but cut off from MongoDB from a healthy one.
+app.get('/health', (req, res) => res.status(200).json({
+  status: 'ok',
+  db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  uptime: process.uptime()
+}));
 
 // General API rate limit
 app.use('/api', rateLimit({

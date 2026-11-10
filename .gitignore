@@ -28,7 +28,7 @@ server/.env
 
 # Local runtime & virtualenv
 .mongo/
-ai_service/.venv/
+ml/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -40,3 +40,7 @@ __pycache__/
 
 # Exported training data
 adherence.csv
+
+# Local planning notes (not part of the project)
+docs/superpowers/
+CLAUDE.local.md

@@ -1,0 +1,11 @@
+# Deploy:  cd ops/keepalive-worker && npx wrangler login && npx wrangler deploy
+# Then set the server address once:  npx wrangler secret put SERVER_URL   (e.g. https://medimind-server.onrender.com)
+name = "medimind-keepalive"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# Every 5 minutes, all day (UTC). Render's free instance sleeps after 15 idle minutes, so this
+# leaves room for two missed pings. To leave a quiet window (and save Render hours), skip hours,
+# e.g. "*/5 0-17,23 * * *" is awake except 18:00-22:59 UTC (= 23:30-04:29 IST). See docs/ALWAYS-ON.md.
+crons = ["*/5 * * * *"]
