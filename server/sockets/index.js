@@ -13,7 +13,7 @@ module.exports = (io) => {
     if (!token) {
       return next(new Error('Authentication error'));
     }
-    jwt.verify(token, process.env.JWT_SECRET || 'super-secret-key-that-should-be-long', (err, decoded) => {
+    jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
       if (err) return next(new Error('Authentication error'));
       socket.user = decoded;
       next();

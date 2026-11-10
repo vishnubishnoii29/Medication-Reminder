@@ -4,9 +4,11 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
+const { sendEmail } = require('../services/emailService');
+const { isValidTimezone } = require('../utils/timezone');
 
 const signToken = id => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'super-secret-key-that-should-be-long', {
+  return jwt.sign({ id }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '90d'
   });
 };
@@ -36,8 +38,7 @@ exports.register = catchAsync(async (req, res) => {
   const newUser = await User.create({
     name: req.body.name,
     email: req.body.email,
-    password: req.body.password,
-    role: req.body.role || 'user'
+    password: req.body.password
   });
 
   createSendToken(newUser, 201, res);
@@ -83,7 +84,7 @@ exports.protect = catchAsync(async (req, res, next) => {
   // Safely verify token — jwt.verify throws synchronously on bad tokens
   let decoded;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET || 'super-secret-key-that-should-be-long');
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
   } catch {
     return next(new AppError('Invalid or expired token. Please log in again.', 401));
   }
@@ -122,10 +123,19 @@ exports.updateMe = catchAsync(async (req, res, next) => {
     return next(new AppError('This route is not for password updates.', 400));
   }
 
-  const updatedUser = await User.findByIdAndUpdate(req.user.id, {
-    name: req.body.name,
-    settings: req.body.settings
-  }, {
+  // Whitelist fields: never let clients set role, tokens, etc.
+  const update = {};
+  if (typeof req.body.name === 'string') update.name = req.body.name;
+  const s = req.body.settings || {};
+  if (s.notifications && typeof s.notifications === 'object') {
+    ['email', 'push', 'sms', 'sound'].forEach(k => {
+      if (typeof s.notifications[k] === 'boolean') update[`settings.notifications.${k}`] = s.notifications[k];
+    });
+  }
+  if (['light', 'dark', 'system'].includes(s.theme)) update['settings.theme'] = s.theme;
+  if (typeof s.timezone === 'string' && isValidTimezone(s.timezone)) update['settings.timezone'] = s.timezone;
+
+  const updatedUser = await User.findByIdAndUpdate(req.user.id, update, {
     new: true,
     runValidators: true
   });
@@ -137,27 +147,41 @@ exports.updateMe = catchAsync(async (req, res, next) => {
 });
 
 // NEW: Forgot Password — generates a reset token and stores its hash in the DB
-exports.forgotPassword = catchAsync(async (req, res, next) => {
-  const user = await User.findOne({ email: req.body.email });
-  if (!user) {
-    return next(new AppError('There is no user with that email address.', 404));
-  }
-
-  // Generate a random reset token
-  const resetToken = crypto.randomBytes(32).toString('hex');
-
-  // Store hashed version in DB (never store plain tokens)
-  user.passwordResetToken = crypto.createHash('sha256').update(resetToken).digest('hex');
-  user.passwordResetExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
-
-  await user.save({ validateBeforeSave: false });
-
-  // In production: send resetToken via email using nodemailer
-  // For now, the token has been stored (hashed) in the DB and should be emailed.
-  res.status(200).json({
+exports.forgotPassword = catchAsync(async (req, res) => {
+  const genericResponse = {
     status: 'success',
     message: 'If an account with that email exists, a password reset link has been sent.'
-  });
+  };
+
+  const user = await User.findOne({ email: req.body.email });
+  // Same response whether or not the user exists (prevents email enumeration)
+  if (!user) return res.status(200).json(genericResponse);
+
+  const resetToken = crypto.randomBytes(32).toString('hex');
+  user.passwordResetToken = crypto.createHash('sha256').update(resetToken).digest('hex');
+  user.passwordResetExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
+  await user.save({ validateBeforeSave: false });
+
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: 'MediMind.ai password reset (valid for 10 minutes)',
+      text: `Hi ${user.name},
+
+Reset your password here: ${resetUrl}
+
+If you didn't request this, ignore this email.`
+    });
+  } catch (err) {
+    user.passwordResetToken = undefined;
+    user.passwordResetExpires = undefined;
+    await user.save({ validateBeforeSave: false });
+    require('../config/logger').error('Password reset email failed:', err.message);
+  }
+
+  res.status(200).json(genericResponse);
 });
 
 // NEW: Reset Password — validates token and sets a new password

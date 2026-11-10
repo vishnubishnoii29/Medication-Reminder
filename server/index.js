@@ -1,5 +1,10 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+  console.error('FATAL: JWT_SECRET must be set (min 16 chars). Exiting.');
+  process.exit(1);
+}
 const http = require('http');
 const { Server } = require('socket.io');
 
