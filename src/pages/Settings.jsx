@@ -9,14 +9,12 @@ import { Settings as SettingsIcon, User, Bell, Moon, Sun,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import DataPrivacyPanel from '../components/DataPrivacyPanel';
+import BrowserPushCard from '../components/BrowserPushCard';
 
 const Settings = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [themePref, setThemePref] = useState(getThemePref);
-  const [notifPermission, setNotifPermission] = useState(
-    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
-  );
   const [notifications, setNotifications] = useState({
     email: true,
     push: true,
@@ -59,13 +57,6 @@ const Settings = () => {
   const chooseTheme = (pref) => {
     setThemePref(pref);
     applyTheme(pref);
-  };
-
-  const enableBrowserNotifications = async () => {
-    if (typeof Notification === 'undefined') return;
-    const result = await Notification.requestPermission();
-    setNotifPermission(result);
-    if (result === 'granted') toast.success('Browser notifications enabled');
   };
 
   const tabs = [
@@ -206,19 +197,7 @@ const Settings = () => {
               <div className="space-y-6">
                 <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-6">Notification Preferences</h2>
                 
-                {notifPermission !== 'unsupported' && (
-                  <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-black border border-slate-100 dark:border-slate-700 rounded-2xl">
-                    <div>
-                      <h4 className="font-bold text-slate-800 dark:text-white">Browser Notifications</h4>
-                      <p className="text-xs text-slate-500 font-medium">
-                        {notifPermission === 'granted' ? 'Enabled on this browser.' : notifPermission === 'denied' ? 'Blocked. Allow notifications for this site in your browser settings.' : 'Show a system notification when a dose is due.'}
-                      </p>
-                    </div>
-                    {notifPermission === 'default' && (
-                      <button onClick={enableBrowserNotifications} className="px-4 py-2 bg-gradient-premium text-white rounded-xl text-sm font-semibold">Enable</button>
-                    )}
-                  </div>
-                )}
+                <BrowserPushCard />
 
                 <div className="space-y-4">
                   {[
