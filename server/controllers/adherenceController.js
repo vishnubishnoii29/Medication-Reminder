@@ -5,14 +5,21 @@ const AppError = require('../utils/appError');
 const { dateKey, DEFAULT_TZ } = require('../utils/timezone');
 const { consumeDose } = require('../services/inventoryService');
 const { runsOn } = require('../services/schedule');
+const { LOOKBACK_MS } = require('../services/missedDoseService');
 
 // POST /adherence { reminderId }: confirm the dose from the reminder's most recent firing.
 exports.markTaken = catchAsync(async (req, res, next) => {
+  if (!req.body.reminderId) return next(new AppError('reminderId is required', 400));
+
   const reminder = await Reminder.findOne({ _id: req.body.reminderId, user: req.user.id });
   if (!reminder) return next(new AppError('No reminder found with that ID', 404));
   if (!reminder.lastTriggered) return next(new AppError('Nothing to confirm yet', 409));
 
   const now = new Date();
+  // Only recent firings can be confirmed (the UI never offers older ones)
+  if (now - reminder.lastTriggered > LOOKBACK_MS) {
+    return next(new AppError('That dose is too old to confirm', 409));
+  }
   const scheduledFor = reminder.lastTriggered;
   const filter = { reminder: reminder._id, scheduledFor };
   const update = {

@@ -58,4 +58,15 @@ describe('POST /api/v1/reminders/:id/snooze', () => {
 
     expect((await Reminder.findById(r._id)).snoozedUntil).toBeUndefined();
   });
+
+  test('409 when the current dose is already taken', async () => {
+    const { user, token } = await db.makeUser();
+    const r = await make(user);
+    await request(app).post('/api/v1/adherence').set(auth(token)).send({ reminderId: r._id });
+
+    const res = await snooze(token, r._id, 10);
+
+    expect(res.status).toBe(409);
+    expect((await Reminder.findById(r._id)).snoozedUntil).toBeUndefined();
+  });
 });

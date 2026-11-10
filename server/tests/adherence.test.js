@@ -108,6 +108,23 @@ describe('POST /api/v1/adherence', () => {
   });
 });
 
+describe('POST /api/v1/adherence edge cases', () => {
+  test('400 when reminderId is missing', async () => {
+    const { token } = await db.makeUser();
+    const res = await request(app).post('/api/v1/adherence').set(auth(token)).send({});
+    expect(res.status).toBe(400);
+  });
+
+  test('409 for a firing older than 48 hours', async () => {
+    const { user, token } = await db.makeUser();
+    const { reminder } = await setup(user);
+    await Reminder.updateOne({ _id: reminder._id }, { lastTriggered: new Date(Date.now() - 49 * 3600 * 1000) });
+    const res = await take(token, reminder._id);
+    expect(res.status).toBe(409);
+    expect(await AdherenceLog.countDocuments({ reminder: reminder._id })).toBe(0);
+  });
+});
+
 describe('GET /api/v1/adherence/today', () => {
   test('pending after firing, taken after confirming, upcoming if never fired', async () => {
     const { user, token } = await db.makeUser();
