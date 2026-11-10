@@ -17,7 +17,8 @@ const reminderSchema = new mongoose.Schema({
   },
   time: {
     type: String, // E.g., '08:00 AM'
-    required: [true, 'Reminder must have a time']
+    required: [true, 'Reminder must have a time'],
+    match: [/^(0[1-9]|1[0-2]):[0-5]\d (AM|PM)$/, 'Time must look like 08:00 AM']
   },
   cronExpression: {
     type: String // Optional, for node-cron execution
