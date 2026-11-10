@@ -286,6 +286,7 @@ const seedData = async () => {
               user: user._id,
               reminder: reminder._id,
               date: logDate,
+              scheduledFor: logDate,
               status: isTaken ? 'taken' : 'missed'
             });
           }

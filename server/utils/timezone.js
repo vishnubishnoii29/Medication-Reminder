@@ -18,4 +18,12 @@ const formatTime = (date, tz) => {
   }).format(date).replace(/\u202f/g, ' ');
 };
 
-module.exports = { DEFAULT_TZ, isValidTimezone, formatTime };
+// Calendar date in the given timezone as 'YYYY-MM-DD' (used to compare "same local day")
+const dateKey = (date, tz) => {
+  const timeZone = isValidTimezone(tz) ? tz : DEFAULT_TZ;
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone
+  }).format(date);
+};
+
+module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey };
