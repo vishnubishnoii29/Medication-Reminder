@@ -8,12 +8,14 @@ import { useForm } from 'react-hook-form';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
+import ErrorState from '../components/ErrorState';
 
 const Reminders = () => {
   const [reminders, setReminders] = useState([]);
   const [medicines, setMedicines] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [fetchError, setFetchError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingReminder, setEditingReminder] = useState(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -59,17 +61,9 @@ const Reminders = () => {
       ]);
       setReminders(remindersRes.data.data);
       setMedicines(medicinesRes.data.data);
+      setFetchError('');
     } catch {
-      setError('Failed to fetch data');
-      // Fallback to mock data
-      setReminders([
-        { _id: '1', title: 'Morning Vitamin', time: '08:00 AM', frequency: 'daily', status: 'active', priority: 'medium', notificationMethod: 'browser', medicine: { name: 'Vitamin D3' } },
-        { _id: '2', title: 'Afternoon Antibiotic', time: '02:00 PM', frequency: 'daily', status: 'active', priority: 'high', notificationMethod: 'email', medicine: { name: 'Amoxicillin' } },
-      ]);
-      setMedicines([
-        { _id: '1', name: 'Vitamin D3' },
-        { _id: '2', name: 'Amoxicillin' },
-      ]);
+      setFetchError('Failed to load reminders. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -209,6 +203,10 @@ const Reminders = () => {
 
         {loading ? (
           <div className="py-10 text-center text-slate-500">Loading reminders...</div>
+        ) : fetchError ? (
+          <ErrorState message={fetchError} onRetry={() => { setLoading(true); fetchData(); }} />
+        ) : reminders.length === 0 ? (
+          <div className="py-10 text-center text-slate-500">No reminders yet. Create one to get started.</div>
         ) : (
           <div className="space-y-4">
             {reminders.map((reminder) => (
@@ -341,6 +339,7 @@ const Reminders = () => {
                       <option value="weekly">Weekly</option>
                       <option value="monthly">Monthly</option>
                     </select>
+                    <p className="text-xs text-slate-400 mt-1">Custom runs daily for now.</p>
                   </div>
                 </div>
 
@@ -353,7 +352,6 @@ const Reminders = () => {
                     >
                       <option value="browser">Browser Push</option>
                       <option value="email">Email</option>
-                      <option value="sms">SMS</option>
                     </select>
                   </div>
                   <div>

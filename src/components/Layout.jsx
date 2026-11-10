@@ -9,7 +9,10 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import Logo from './Logo';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
+import adherenceApi from '../config/adherenceApi';
+import { getThemePref } from '../config/theme';
 
 const faqs = [
   { title: 'How to add a medicine?', link: '/medicines' },
@@ -25,9 +28,9 @@ const Layout = ({ children }) => {
     return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
   });
   const [isMobile, setIsMobile] = useState(false);
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('darkMode') === 'true';
-  });
+  const [themePref, setThemePref] = useState(getThemePref);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const darkMode = themePref === 'system' ? systemDark : themePref === 'dark';
   const [user] = useState(() => {
     const saved = localStorage.getItem('user');
     if (saved) {
@@ -62,6 +65,41 @@ const Layout = ({ children }) => {
     if (!token) return;
     const socket = io(API_BASE, { auth: { token } });
     socket.on('reminder_alert', (data) => {
+      const act = async (toastId, fn, okMsg) => {
+        try {
+          await fn();
+          toast.success(okMsg, { id: toastId });
+          window.dispatchEvent(new Event('adherence-updated'));
+        } catch (err) {
+          toast.error(err.response?.data?.message || 'Action failed', { id: toastId });
+        }
+      };
+      toast.custom((t) => (
+        <div className={`${t.visible ? 'animate-enter' : 'opacity-0'} max-w-sm w-full bg-white dark:bg-slate-800 shadow-lg rounded-2xl border border-slate-100 dark:border-slate-700 p-4`}>
+          <p className="text-sm font-bold text-slate-800 dark:text-white">{`🔔 ${data.title}`}</p>
+          {data.message && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{data.message}</p>}
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={() => act(t.id, () => adherenceApi.markTaken(token, data.reminderId), 'Marked as taken')}
+              className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold"
+            >
+              Taken
+            </button>
+            <button
+              onClick={() => act(t.id, () => adherenceApi.snooze(token, data.reminderId, 10), 'Snoozed for 10 minutes')}
+              className="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold"
+            >
+              Snooze 10 min
+            </button>
+          </div>
+        </div>
+      ), { duration: 60000 });
+
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification(data.title, { body: data.message });
+      }
+      window.dispatchEvent(new Event('adherence-updated'));
+
       setNotifications(prev => [
         {
           id: `alert-${Date.now()}`,
@@ -72,6 +110,9 @@ const Layout = ({ children }) => {
         },
         ...prev
       ]);
+    });
+    socket.on('low_stock', (data) => {
+      toast(`Low stock: ${data.name} has ${data.currentQuantity} left`, { icon: '⚠️' });
     });
     return () => socket.close();
   }, []);
@@ -167,15 +208,29 @@ const Layout = ({ children }) => {
 
 
 
+  // Follow OS theme changes and theme changes made in Settings
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('darkMode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('darkMode', 'false');
-    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSystem = (e) => setSystemDark(e.matches);
+    const onTheme = (e) => setThemePref(e.detail);
+    mq.addEventListener('change', onSystem);
+    window.addEventListener('themechange', onTheme);
+    return () => {
+      mq.removeEventListener('change', onSystem);
+      window.removeEventListener('themechange', onTheme);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('darkMode', String(darkMode));
   }, [darkMode]);
+
+  const toggleDark = () => {
+    const next = darkMode ? 'light' : 'dark';
+    setThemePref(next);
+    localStorage.setItem('theme', next);
+  };
 
   const handleLogout = () => {
     localStorage.removeItem('token');
@@ -305,7 +360,7 @@ const Layout = ({ children }) => {
             </button>
             
             <button 
-              onClick={() => setDarkMode(!darkMode)}
+              onClick={toggleDark}
               className="w-10 h-10 rounded-full flex items-center justify-center border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
               {darkMode ? <Sun size={18} className="text-amber-400" /> : <Moon size={18} className="text-slate-600" />}
