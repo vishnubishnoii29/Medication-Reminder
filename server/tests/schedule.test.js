@@ -1,4 +1,4 @@
-const { isDue } = require('../services/schedule');
+const { isDue, dueOccurrence } = require('../services/schedule');
 
 const IST = 'Asia/Kolkata';
 const base = (over = {}) => ({
@@ -52,5 +52,70 @@ describe('isDue', () => {
     const now = new Date('2026-11-12T02:30:00Z');
     expect(isDue(base({ lastTriggered: new Date(now - 30 * 1000) }), now, IST)).toBe(false);
     expect(isDue(base({ lastTriggered: new Date(now - 90 * 1000) }), now, IST)).toBe(true);
+  });
+});
+
+describe('catch-up window (a sleeping or restarting server still delivers recent reminders)', () => {
+  const t = (hhmm, day = '2026-11-12') => new Date(`${day}T${hhmm}:00Z`); // 02:30Z = 08:00 IST
+
+  test('fires up to 10 minutes late, but not 11', () => {
+    expect(isDue(base(), t('02:30'), IST)).toBe(true);
+    expect(isDue(base(), t('02:34'), IST)).toBe(true);  // 4 min late
+    expect(isDue(base(), t('02:40'), IST)).toBe(true);  // 10 min late
+    expect(isDue(base(), t('02:41'), IST)).toBe(false); // 11 min late: skipped
+  });
+
+  test('does not fire again once it has fired for that occurrence, on time or late', () => {
+    const onTime = base({ lastTriggered: t('02:30') });
+    expect(isDue(onTime, t('02:31'), IST)).toBe(false);
+    expect(isDue(onTime, t('02:38'), IST)).toBe(false);
+
+    const late = base({ lastTriggered: new Date('2026-11-12T02:34:05Z') }); // fired 4 min late
+    expect(isDue(late, t('02:35'), IST)).toBe(false);
+    expect(isDue(late, t('02:40'), IST)).toBe(false);
+  });
+
+  test("yesterday's firing does not block today's", () => {
+    const yesterday = base({ lastTriggered: new Date('2026-11-11T02:30:02Z') });
+    expect(isDue(yesterday, t('02:33'), IST)).toBe(true);
+  });
+
+  test('a late catch-up uses the day of the scheduled moment, not of now (across midnight)', () => {
+    const lateNight = base({ time: '11:58 PM', frequency: 'custom', daysOfWeek: [2] }); // Tuesdays only
+    // 23:58 IST Tue = 18:28Z Tue; server back at 00:02 IST Wed = 18:32Z Tue
+    expect(isDue(lateNight, new Date('2026-11-10T18:32:00Z'), IST)).toBe(true);
+    // the same wall-clock time on a Wednesday is not a Tuesday occurrence
+    expect(isDue(lateNight, new Date('2026-11-11T18:32:00Z'), IST)).toBe(false);
+  });
+
+  test('a weekly reminder is still caught up on its own weekday only', () => {
+    const weekly = base({ frequency: 'weekly' }); // created Wednesday
+    expect(isDue(weekly, new Date('2026-11-11T02:35:00Z'), IST)).toBe(true);  // Wed, 5 min late
+    expect(isDue(weekly, new Date('2026-11-12T02:35:00Z'), IST)).toBe(false); // Thu
+  });
+
+  test('a snooze is unaffected by the window', () => {
+    const snoozed = base({ snoozedUntil: new Date('2026-11-12T10:00:00Z') });
+    expect(isDue(snoozed, t('02:34'), IST)).toBe(false);
+  });
+
+  test('the window length can be changed or switched off', () => {
+    const old = process.env.CATCHUP_MINUTES;
+    try {
+      process.env.CATCHUP_MINUTES = '0';
+      expect(isDue(base(), t('02:31'), IST)).toBe(false);
+      expect(isDue(base(), t('02:30'), IST)).toBe(true);
+      process.env.CATCHUP_MINUTES = '30';
+      expect(isDue(base(), t('02:59'), IST)).toBe(true);
+      process.env.CATCHUP_MINUTES = 'junk';
+      expect(isDue(base(), t('02:40'), IST)).toBe(true); // falls back to 10
+    } finally {
+      if (old === undefined) delete process.env.CATCHUP_MINUTES; else process.env.CATCHUP_MINUTES = old;
+    }
+  });
+
+  test('dueOccurrence returns the scheduled minute', () => {
+    expect(dueOccurrence(base(), t('02:34'), IST).toISOString()).toBe('2026-11-12T02:30:00.000Z');
+    expect(dueOccurrence(base(), t('03:50'), IST)).toBeNull();
   });
 });
