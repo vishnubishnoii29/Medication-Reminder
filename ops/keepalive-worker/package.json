@@ -1,0 +1,12 @@
+{
+  "name": "medimind-keepalive-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free Cloudflare Worker that pings the MediMind server every 5 minutes so the Render free instance does not sleep",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npx wrangler deploy"
+  },
+  "license": "MIT"
+}

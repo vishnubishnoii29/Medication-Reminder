@@ -9,6 +9,12 @@ describe('API smoke tests (no database needed)', () => {
     expect(res.body.status).toBe('ok');
   });
 
+  test('GET /health reports the database state without failing when it is down', async () => {
+    const res = await request(app).get('/health');
+    expect(res.status).toBe(200);
+    expect(['connected', 'disconnected']).toContain(res.body.db);
+  });
+
   test('protected routes reject unauthenticated requests', async () => {
     for (const path of ['/api/v1/analytics', '/api/v1/medicines', '/api/v1/reminders', '/api/v1/admin/stats']) {
       const res = await request(app).get(path);
