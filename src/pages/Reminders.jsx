@@ -9,10 +9,12 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
 import ErrorState from '../components/ErrorState';
+import adherenceApi from '../config/adherenceApi';
 
 const Reminders = () => {
   const [reminders, setReminders] = useState([]);
   const [medicines, setMedicines] = useState([]);
+  const [todaySchedule, setTodaySchedule] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [fetchError, setFetchError] = useState('');
@@ -55,10 +57,12 @@ const Reminders = () => {
   // Fetch Reminders and Medicines
   const fetchData = useCallback(async () => {
     try {
-      const [remindersRes, medicinesRes] = await Promise.all([
+      const [remindersRes, medicinesRes, today] = await Promise.all([
         axios.get(`${API_BASE}/api/v1/reminders`, { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get(`${API_BASE}/api/v1/medicines`, { headers: { Authorization: `Bearer ${token}` } })
+        axios.get(`${API_BASE}/api/v1/medicines`, { headers: { Authorization: `Bearer ${token}` } }),
+        adherenceApi.today(token).catch(() => []) // stats only; don't fail the page without them
       ]);
+      setTodaySchedule(today);
       setReminders(remindersRes.data.data);
       setMedicines(medicinesRes.data.data);
       setFetchError('');
@@ -171,8 +175,8 @@ const Reminders = () => {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {[
           { label: 'Active Reminders', value: reminders.filter(r => r.status === 'active').length, icon: <Bell size={20} />, color: 'bg-primary' },
-          { label: 'Scheduled Today', value: reminders.length, icon: <Clock size={20} />, color: 'bg-emerald-500' },
-          { label: 'Missed (Past 24h)', value: '0', icon: <AlertTriangle size={20} />, color: 'bg-red-500' }
+          { label: 'Scheduled Today', value: todaySchedule.length, icon: <Clock size={20} />, color: 'bg-emerald-500' },
+          { label: 'Missed Today', value: todaySchedule.filter(r => r.status === 'missed').length, icon: <AlertTriangle size={20} />, color: 'bg-red-500' }
         ].map((stat, idx) => (
           <div key={idx} className="glass dark:bg-black dark:border-slate-800 p-6 rounded-2xl border-white/60 shadow-sm">
             <div className="flex justify-between items-center mb-4">
