@@ -16,10 +16,10 @@ Built with a premium **glassmorphism UI**, the platform matches the aesthetic qu
 
 ## 🚀 Key Features
 
-*   **🤖 AI/ML Prediction Engine**: Python-based microservice that predicts the probability of missed doses based on behavioral trends.
-*   **💬 Real-Time Virtual Assistant**: WebSocket-powered interactive chatbot that understands complex medical queries and provides schedule insights.
-*   **⏰ Smart Notification System**: Intelligent reminder engine powered by `node-cron` with adaptive snooze and dynamic notification methods.
-*   **📊 Advanced Analytics Dashboard**: Real-time adherence tracking, missed dose heatmaps, and weekly behavioral trends powered by Recharts.
+*   **🤖 AI/ML Prediction Engine**: Flask microservice with a scikit-learn RandomForest that estimates the probability of a missed dose from past adherence, hour and weekday. The bundled model is trained on **synthetic data**; retrain it on real logs (see *Retraining the model*).
+*   **💬 Virtual Assistant**: Gemini-powered health chatbot over REST, with a canned reply if Gemini is unavailable. It gives general information, not medical advice.
+*   **⏰ Reminder Engine**: `node-cron` fires reminders per user timezone and frequency (daily, weekly, monthly), with 5/10/15-minute snooze, in-app and browser alerts, and email. Doses nobody confirms are logged as missed after a grace period.
+*   **📊 Analytics Dashboard**: Adherence rate, weekly trends and best/worst times from real Taken/Missed logs, drawn with Recharts. Marking a dose taken also uses one unit of inventory and warns on low stock.
 *   **🎨 Premium SaaS UI/UX**: State-of-the-art Glassmorphism design, soft shadows, Framer Motion animations, and adaptive layouts.
 *   **🛡️ Role-Based Admin Panel**: Comprehensive monitoring of system health, active users, and platform logs.
 
@@ -42,12 +42,12 @@ Built with a premium **glassmorphism UI**, the platform matches the aesthetic qu
 *   **JSON Web Tokens (JWT)**: Secure, stateless authentication.
 *   **Bcrypt.js**: Cryptographic password hashing.
 *   **Node-Cron**: Automated server-side task scheduling.
-*   **Socket.io**: Real-time WebSocket server for the chatbot.
+*   **Socket.io**: Real-time alerts (`reminder_alert`, `low_stock`) pushed to each user's private room.
 
 ### AI/ML Microservice (Python)
-*   **Flask / FastAPI**: Lightweight Python web framework for exposing the model.
-*   **Scikit-Learn**: Machine learning library for Logistic Regression / Random Forest models.
-*   **NumPy & Pandas**: Data manipulation and feature engineering.
+*   **Flask**: Lightweight Python web framework for exposing the model.
+*   **Scikit-Learn**: RandomForestClassifier for missed-dose risk.
+*   **NumPy**: Feature handling and synthetic training data.
 
 ---
 
@@ -90,10 +90,8 @@ cd server
 # Install dependencies
 npm install
 
-# Create a .env file
-echo "PORT=5000" > .env
-echo "MONGO_URI=mongodb://localhost:27017/medireminder" >> .env
-echo "JWT_SECRET=$(node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\")" >> .env
+# Create your env file, then set JWT_SECRET (required) and MONGO_URI
+cp .env.example .env
 
 # Start the server
 node index.js
@@ -129,7 +127,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 | medimind-web | `VITE_API_URL` | URL of `medimind-server` |
 
    `JWT_SECRET` is generated automatically. The server refuses to start without it.
-3. **Keep reminders alive**: Render's free tier sleeps after ~15 min idle, which pauses the per-minute reminder cron. Ping `https://<medimind-server>/health` every 5 minutes with a free uptime monitor (e.g. UptimeRobot).
+3. **Keep reminders alive**: Render's free tier sleeps after ~15 min idle, which pauses the per-minute reminder cron, so **reminders will not fire while the server sleeps**. Mitigate it by setting the repo variables `SERVER_URL` and `AI_URL` (the bundled `keepalive.yml` workflow pings `/health` every 10 minutes; GitHub may delay scheduled runs) or by using a free uptime monitor (e.g. UptimeRobot, 5-minute interval). A paid always-on instance is the only reliable fix.
 4. **Admin user**: register normally, then `cd server && node scripts/make-admin.js you@example.com` (with `MONGO_URI` set). Registration can never self-assign roles.
 
 ---
@@ -138,7 +136,8 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 
 *   **Auth**: `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgotpassword`, `PATCH /auth/resetpassword/:token`, `GET /auth/me`, `PATCH /auth/updateMe`
 *   **Medicines**: `GET|POST /medicines`, `GET|PUT|DELETE /medicines/:id`
-*   **Reminders**: `GET|POST /reminders`, `PUT|PATCH|DELETE /reminders/:id`
+*   **Reminders**: `GET|POST /reminders`, `PUT|PATCH|DELETE /reminders/:id`, `POST /reminders/:id/snooze` (`{ minutes: 5|10|15 }`)
+*   **Adherence**: `POST /adherence` (`{ reminderId }`, confirms the last fired dose), `GET /adherence/today`
 *   **Analytics & AI**: `GET /analytics`, `POST /analytics/predict`
 *   **Chat**: `/chat` (REST; Gemini-powered)
 *   **Admin** (role `admin`): `GET /admin/stats`
@@ -146,8 +145,17 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 
 Reminder times are stored as wall-clock strings (e.g. `08:00 AM`) and evaluated in each user's `settings.timezone` (default `Asia/Kolkata`).
 
+### How adherence works
+1. Every minute the server fires the reminders that are due (frequency and snooze aware) and records `lastTriggered`.
+2. The user confirms with **Taken** (or **Snooze**). Taken writes one `AdherenceLog` per fired dose and uses one unit of the medicine's inventory.
+3. If nothing is confirmed within `MISSED_GRACE_MINUTES` (default 60), the dose is logged as `missed`.
+4. Analytics and the AI risk estimate read these logs. `custom` frequency currently runs daily; SMS and Web Push (alerts while the tab is closed) are not implemented.
+
+### Retraining the model
+The shipped `model.pkl` is trained on synthetic data (`/health` reports `trained_on`). Once you have real logs: `cd server && node scripts/export-adherence.js ../ai_service/adherence.csv`, then `cd ai_service && python train_model.py --csv adherence.csv`. It needs at least 200 rows with both outcomes, otherwise it falls back to synthetic data.
+
 ## 🧪 Tests
-*   Server: `cd server && npm test` (Jest + Supertest, no DB required)
+*   Server: `cd server && npm test` (Jest + Supertest; database tests use an in-memory MongoDB, which downloads a `mongod` binary on first run)
 *   AI service: `cd ai_service && python -m pytest`
 *   CI runs lint, build, and both suites on every push.
 
@@ -155,9 +163,9 @@ Reminder times are stored as wall-clock strings (e.g. `08:00 AM`) and evaluated 
 
 ## 🔒 Security & Privacy
 
-*   **Passwords**: Salted and hashed using `bcrypt` (Cost Factor: 10).
+*   **Passwords**: Salted and hashed using `bcrypt` (Cost Factor: 12).
 *   **Routes**: Protected via custom JWT Middleware checking token validity on every secure request.
-*   **Data Isolation**: All database queries strictly scope to `req.user.id` to prevent cross-account data leakage.
+*   **Data Isolation**: All database queries strictly scope to `req.user.id`, and create/update endpoints whitelist writable fields so clients cannot reassign records to another user.
 
 ---
 
