@@ -67,7 +67,8 @@ exports.getPrediction = async (userData) => {
         risk_level: "Low",
         confidence: 0.85,
         recommendation: "Your adherence is good. Maintain schedule.",
-        using_real_ai: false
+        using_real_ai: false,
+        fallback: true // canned estimate: the AI service could not be reached
       }
     };
   }
@@ -96,23 +97,13 @@ exports.analyzeChat = async (messageHistory, currentInput) => {
         return { response: text, tokensUsed };
       } catch (error) {
         logger.error(`Gemini (${model}) error:`, error?.response?.data?.error?.message || error?.message || String(error));
-        // try next model, then fall through to the Python fallback
+        // try the next model, then fall through to the canned reply
       }
     }
   }
 
-  // Fallback to Python service
-  try {
-    const response = await axios.post(`${PYTHON_AI_URL}/api/chat`, {
-      history: messageHistory,
-      message: currentInput
-    }, { timeout: 5000 });
-    return response.data;
-  } catch (error) {
-    logger.error('Failed to reach AI chat service:', error.message);
-    // Graceful fallback — don't throw so the chat session remains intact
-    return {
-      response: "I'm having trouble connecting to the AI engine right now. Please try again in a moment, or check your medication schedule on the Reminders page."
-    };
-  }
+  // Gemini unavailable or not configured: graceful canned reply (never throws, so the session stays intact)
+  return {
+    response: "I'm having trouble connecting to the AI engine right now. Please try again in a moment, or check your medication schedule on the Reminders page."
+  };
 };

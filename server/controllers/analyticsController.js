@@ -3,6 +3,10 @@ const aiService = require('../services/aiService');
 const Reminder = require('../models/Reminder');
 const AdherenceLog = require('../models/AdherenceLog');
 const Medicine = require('../models/Medicine');
+const { dateKey, formatTime, weekdayInTz, DEFAULT_TZ } = require('../utils/timezone');
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 exports.getDashboardStats = catchAsync(async (req, res) => {
   // Aggregate basic stats
@@ -18,33 +22,24 @@ exports.getDashboardStats = catchAsync(async (req, res) => {
     adherenceRate = parseFloat(((takenCount / (takenCount + missedCount)) * 100).toFixed(1));
   }
 
-  // Calculate real weekly trends for past 7 days
-  const oneWeekAgo = new Date();
-  oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-  const recentLogs = await AdherenceLog.find({ 
+  // Weekly trends for the past 7 local days, bucketed in the user's own timezone
+  const tz = req.user.settings?.timezone || DEFAULT_TZ;
+  const now = new Date();
+  const recentLogs = await AdherenceLog.find({
     user: req.user.id,
-    date: { $gte: oneWeekAgo }
+    date: { $gte: new Date(now.getTime() - 8 * DAY_MS) } // 8 days so a timezone offset can't clip day 1
   });
 
-  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const weeklyTrends = [];
-  
   for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dayName = days[d.getDay()];
-    
-    const dayLogs = recentLogs.filter(log => {
-      const logDate = new Date(log.date);
-      return logDate.toDateString() === d.toDateString();
-    });
-    
+    const day = new Date(now.getTime() - i * DAY_MS);
+    const key = dateKey(day, tz);
+    const dayLogs = recentLogs.filter(log => dateKey(log.date, tz) === key);
     const taken = dayLogs.filter(l => l.status === 'taken').length;
-    const total = dayLogs.length;
-    
+
     weeklyTrends.push({
-      name: dayName,
-      percentage: total > 0 ? Math.round((taken / total) * 100) : 0
+      name: DAY_NAMES[weekdayInTz(day, tz)],
+      percentage: dayLogs.length > 0 ? Math.round((taken / dayLogs.length) * 100) : 0
     });
   }
 
@@ -93,7 +88,7 @@ exports.getDashboardStats = catchAsync(async (req, res) => {
     const medName = log.reminder && log.reminder.medicine ? log.reminder.medicine.name : 'Medicine';
     return {
       text: `${log.status === 'taken' ? 'Took' : 'Missed'} ${medName}`,
-      time: new Date(log.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      time: formatTime(new Date(log.date), tz),
       color: log.status === 'taken' ? 'bg-emerald-500' : 'bg-red-500'
     };
   });
@@ -151,13 +146,8 @@ exports.getAIPrediction = catchAsync(async (req, res) => {
     pastRates.push(total > 0 ? parseFloat((taken / total).toFixed(2)) : 0.9); // Default to 0.9 if no data
   }
 
-  // Extract user's historical data to send to Python ML
-  const userData = {
-    userId: req.user.id,
-    age: req.user.age || 35, // Use real age from User model (defaults to 35)
-    past_adherence_rates: pastRates,
-    active_medicines_count: await Reminder.countDocuments({ user: req.user.id, status: 'active' })
-  };
+  // Only what the model uses: the three weekly rates (hour/weekday come from the service's clock)
+  const userData = { userId: req.user.id, past_adherence_rates: pastRates };
 
   const prediction = await aiService.getPrediction(userData);
 
