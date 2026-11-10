@@ -30,7 +30,7 @@ AI service (`cd ai_service`):
 
 Whole stack on Windows: `run.bat` (untracked, local) starts a bundled `.mongo/` mongod, the AI service from `ai_service/.venv`, the server, and Vite.
 
-Config: copy `server/.env.example` to `server/.env` (`MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `PYTHON_AI_URL`, `GROQ_API_KEY`). Frontend uses `VITE_API_URL` (default `http://localhost:5000`) via `src/config/api.js`. Deployment: everything on Render via `render.yaml` (static web + Node + Python), database on MongoDB Atlas. `JWT_SECRET` is mandatory (server exits without it).
+Config: copy `server/.env.example` to `server/.env` (`MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `PYTHON_AI_URL`, `GEMINI_API_KEY`). Frontend uses `VITE_API_URL` (default `http://localhost:5000`) via `src/config/api.js`. Deployment: everything on Render via `render.yaml` (static web + Node + Python), database on MongoDB Atlas. `JWT_SECRET` is mandatory (server exits without it).
 
 ## Architecture
 
@@ -38,5 +38,5 @@ Config: copy `server/.env.example` to `server/.env` (`MONGO_URI`, `JWT_SECRET`, 
 - **API** is `/api/v1/*` (`server/routes/v1/*`, `authController.protect`/`restrictTo`); `/health` is unauthenticated. Role is never client-settable at registration; promote admins with `node scripts/make-admin.js <email>`.
 - **Reminders**: `services/cronService.js` runs every minute and matches each active `Reminder.time` string (`'08:00 AM'`) against the current time in the *user's* `settings.timezone` (`utils/timezone.js`), then emits `reminder_alert` over Socket.io and emails via `services/emailService.js` (log-only when SMTP env vars are unset).
 - **Sockets**: `sockets/index.js` only authenticates the JWT handshake and joins the user to a room named by their user id; chat itself goes over REST (`chatController.js`), not sockets.
-- **AI**: `services/aiService.js` has two paths — `getPrediction` POSTs to the Flask `/api/predict` (features: mean past adherence, hour, weekday) and silently falls back to a canned "Low risk" result if the service is down; `analyzeChat` uses Groq (`GROQ_API_KEY`, see `server/GROQ_SETUP.md`) with a fallback when no key is set.
+- **AI**: `services/aiService.js` has two paths — `getPrediction` POSTs to the Flask `/api/predict` (features: mean past adherence, hour, weekday) and silently falls back to a canned "Low risk" result if the service is down; `analyzeChat` uses Gemini over REST (`GEMINI_API_KEY`, `GEMINI_MODEL`) with a fallback when no key is set.
 - **Frontend**: `src/App.jsx` routes to pages in `src/pages/` (Auth/, Dashboard, Medicines, Reminders, Analytics, Chatbot, Settings, AdminDashboard); `ProtectedRoute` guards authenticated routes; `Layout` is the shell.

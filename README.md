@@ -124,7 +124,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 | medimind-server | `MONGO_URI` | Atlas connection string |
 | medimind-server | `CLIENT_URL` | URL of `medimind-web` |
 | medimind-server | `PYTHON_AI_URL` | URL of `medimind-ai` |
-| medimind-server | `GROQ_API_KEY` | Groq key (chatbot) |
+| medimind-server | `GEMINI_API_KEY` | Google AI Studio key (chatbot) |
 | medimind-server | `SMTP_HOST/USER/PASS/EMAIL_FROM` | Optional; emails are only logged if unset |
 | medimind-web | `VITE_API_URL` | URL of `medimind-server` |
 
@@ -140,7 +140,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 *   **Medicines**: `GET|POST /medicines`, `GET|PUT|DELETE /medicines/:id`
 *   **Reminders**: `GET|POST /reminders`, `PUT|PATCH|DELETE /reminders/:id`
 *   **Analytics & AI**: `GET /analytics`, `POST /analytics/predict`
-*   **Chat**: `/chat` (REST; Groq-powered)
+*   **Chat**: `/chat` (REST; Gemini-powered)
 *   **Admin** (role `admin`): `GET /admin/stats`
 *   **Health**: `GET /health` (server and AI service)
 
