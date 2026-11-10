@@ -1,4 +1,4 @@
-// Export adherence logs as training data for ai_service/train_model.py --csv
+// Export adherence logs as training data for ml/train_model.py --csv
 // Usage: node scripts/export-adherence.js [output.csv]   (default: ./adherence.csv)
 require('dotenv').config();
 const fs = require('fs');

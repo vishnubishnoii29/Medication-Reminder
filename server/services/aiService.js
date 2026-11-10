@@ -1,8 +1,6 @@
 const axios = require('axios');
 const logger = require('../config/logger');
-
-// The URL of the Python Flask/FastAPI microservice
-const PYTHON_AI_URL = process.env.PYTHON_AI_URL || 'http://localhost:5001';
+const riskModel = require('./riskModel');
 
 // Gemini (Google AI Studio) — chat model, called over REST
 // Tried in order; the second is a fallback when the first is overloaded/unavailable
@@ -50,28 +48,59 @@ ${t.text}`;
   return merged;
 };
 
+// Rates must be 1-12 numbers between 0 and 1; hour 0-23; weekday 0-6 (Monday = 0).
+const cleanRates = (raw) => {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 12) return null;
+  return raw.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1) ? raw : null;
+};
+const cleanInt = (raw, low, high) => (Number.isInteger(raw) && raw >= low && raw <= high ? raw : null);
+
+const riskLevelFor = (probability) => {
+  if (probability < 0.2) return { level: 'Low', recommendation: 'Great job! Maintain your current schedule.' };
+  if (probability < 0.5) return { level: 'Medium', recommendation: 'You missed a few doses. Try setting a secondary reminder.' };
+  return { level: 'High', recommendation: 'High risk of missing doses! Consider using a pill organizer.' };
+};
+
+// Missed-dose risk from the random forest in ml/ (evaluated here, in-process: no second service
+// to keep awake on a free host). Falls back to an "Unavailable" answer if the model or the input
+// is unusable, flagged `fallback: true` so the screens can say so.
 exports.getPrediction = async (userData) => {
   try {
-    const response = await axios.post(`${PYTHON_AI_URL}/api/predict`, userData, {
-      timeout: 60000, // allow a Render free-tier cold start (~30-50s)
-      // Shared secret so only this server can use the AI service (unset = open, for local dev)
-      headers: process.env.AI_SERVICE_KEY ? { 'X-AI-Key': process.env.AI_SERVICE_KEY } : {}
-    });
-    return response.data;
+    const rates = cleanRates(userData.past_adherence_rates);
+    const hour = cleanInt(userData.hour, 0, 23);
+    const day = cleanInt(userData.day_of_week, 0, 6);
+    if (!rates || hour === null || day === null) throw new Error('invalid prediction input');
+    if (!riskModel.isLoaded()) throw new Error('risk model not loaded');
+
+    const avgRate = rates.reduce((a, b) => a + b, 0) / rates.length;
+    const probability = Math.round(riskModel.predictProbability([avgRate, hour, day]) * 100) / 100;
+    const { level, recommendation } = riskLevelFor(probability);
+
+    return {
+      success: true,
+      prediction: {
+        missed_dose_probability: probability,
+        risk_level: level,
+        // The model's certainty about its more likely answer (0.5 = a coin flip)
+        confidence: Math.round(Math.max(probability, 1 - probability) * 100) / 100,
+        recommendation,
+        using_real_ai: true,
+        trained_on: riskModel.trainedOn(),
+        features_used: { avg_rate: Math.round(avgRate * 100) / 100, hour, day_of_week: day }
+      }
+    };
   } catch (error) {
-    logger.error('Failed to communicate with Python AI Microservice:', error.message);
-    
-    // Fallback Mock Prediction — same shape as Python response { success, prediction: {...} }
+    logger.error('Risk prediction failed:', error.message);
     return {
       success: true,
       prediction: {
         missed_dose_probability: null,
-        risk_level: "Unavailable",
+        risk_level: 'Unavailable',
         confidence: null, // no model ran, so there is nothing to be confident about
-        recommendation: "Prediction is unavailable right now. Keep following your schedule.",
+        recommendation: 'Prediction is unavailable right now. Keep following your schedule.',
         using_real_ai: false,
         trained_on: null,
-        fallback: true // canned estimate: the AI service could not be reached
+        fallback: true
       }
     };
   }

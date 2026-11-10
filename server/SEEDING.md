@@ -93,15 +93,11 @@ This historical data is crucial for the AI service to calculate:
 After seeding, test the AI service:
 
 ```bash
-# 1. Start the Flask AI service (in another terminal)
-cd ai_service
-python app.py
-
-# 2. In another terminal, start the Node server
+# 1. Start the Node server (the risk model runs inside it)
 cd server
 npm run dev
 
-# 3. Test the predict endpoint with sample adherence data
+# 2. Call the predict endpoint (it uses the logged-in user's own adherence logs)
 curl -X POST http://localhost:5000/api/v1/analytics/predict \
   -H "Content-Type: application/json" \
   -d '{

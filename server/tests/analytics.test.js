@@ -60,34 +60,40 @@ describe('GET /api/v1/analytics', () => {
 });
 
 describe('POST /api/v1/analytics/predict', () => {
-  test('sends three weekly adherence rates, defaulting to 0.9 for weeks without data', async () => {
+  test('predicts in-process from three weekly rates (0.9 for weeks without data) and the local hour', async () => {
     const { user, token } = await db.makeUser();
     const r = await reminderFor(user);
     const dayAgo = (d) => new Date(Date.now() - d * 24 * 3600 * 1000);
     await log(user, r, dayAgo(1), 'taken');
     await log(user, r, dayAgo(2), 'missed');
-
-    const post = jest.spyOn(axios, 'post').mockResolvedValue({
-      data: { success: true, prediction: { missed_dose_probability: 0.1, risk_level: 'Low', using_real_ai: true } }
-    });
+    const post = jest.spyOn(axios, 'post');
 
     const res = await request(app).post('/api/v1/analytics/predict').set(auth(token));
 
     expect(res.status).toBe(200);
-    const body = post.mock.calls[0][1];
-    expect(body.past_adherence_rates).toEqual([0.5, 0.9, 0.9]);
-    expect(body).not.toHaveProperty('age');
-    expect(res.body.data.prediction.using_real_ai).toBe(true);
+    expect(post).not.toHaveBeenCalled(); // no HTTP call to another service
+    const p = res.body.data.prediction;
+    expect(p.using_real_ai).toBe(true);
+    expect(p.fallback).toBeUndefined();
+    expect(p.features_used.avg_rate).toBeCloseTo((0.5 + 0.9 + 0.9) / 3, 2);
+    expect(p.features_used.hour).toBeGreaterThanOrEqual(0);
+    expect(p.features_used.hour).toBeLessThanOrEqual(23);
+    expect(p.missed_dose_probability).toBeGreaterThanOrEqual(0);
+    expect(p.missed_dose_probability).toBeLessThanOrEqual(1);
+    expect(['Low', 'Medium', 'High']).toContain(p.risk_level);
+    expect(['real', 'synthetic']).toContain(p.trained_on);
   });
 
-  test('flags the fallback when the AI service is unreachable', async () => {
+  test('flags the fallback when the model cannot be used', async () => {
     const { token } = await db.makeUser();
-    jest.spyOn(axios, 'post').mockRejectedValue(new Error('ECONNREFUSED'));
+    jest.spyOn(require('../services/riskModel'), 'isLoaded').mockReturnValue(false);
 
     const res = await request(app).post('/api/v1/analytics/predict').set(auth(token));
 
     expect(res.status).toBe(200);
     expect(res.body.data.prediction.using_real_ai).toBe(false);
     expect(res.body.data.prediction.fallback).toBe(true);
+    expect(res.body.data.prediction.risk_level).toBe('Unavailable');
+    expect(res.body.data.prediction.missed_dose_probability).toBeNull();
   });
 });
