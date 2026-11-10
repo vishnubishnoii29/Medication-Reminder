@@ -5,7 +5,8 @@ const logger = require('../config/logger');
 const PYTHON_AI_URL = process.env.PYTHON_AI_URL || 'http://localhost:5001';
 
 // Gemini (Google AI Studio) — chat model, called over REST
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Tried in order; the second is a fallback when the first is overloaded/unavailable
+const GEMINI_MODELS = [process.env.GEMINI_MODEL || 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
 const SYSTEM_PROMPT = `You are a Health Expert & Medical Assistant for MediMind.ai (medication adherence platform).
 
 EXPERTISE: Medication management, drug interactions, side effects, chronic disease, patient education, adherence strategies.
@@ -74,26 +75,28 @@ exports.getPrediction = async (userData) => {
 exports.analyzeChat = async (messageHistory, currentInput) => {
   // Try Gemini first if configured
   if (process.env.GEMINI_API_KEY) {
-    try {
-      const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-        {
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: toGeminiContents(messageHistory, currentInput),
-          generationConfig: { maxOutputTokens: 1024, temperature: 0.7 }
-        },
-        { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY }, timeout: 20000 }
-      );
+    for (const model of GEMINI_MODELS) {
+      try {
+        const response = await axios.post(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: toGeminiContents(messageHistory, currentInput),
+            generationConfig: { maxOutputTokens: 1024, temperature: 0.7 }
+          },
+          { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY }, timeout: 20000 }
+        );
 
-      const text = response.data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim();
-      if (!text) throw new Error('Empty Gemini response');
+        const text = response.data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim();
+        if (!text) throw new Error('Empty Gemini response');
 
-      const tokensUsed = response.data?.usageMetadata?.totalTokenCount || 0;
-      logger.info(`Chat tokens used: ${tokensUsed}`);
-      return { response: text, tokensUsed };
-    } catch (error) {
-      logger.error('Gemini API error:', error?.response?.data?.error?.message || error?.message || String(error));
-      // Fall through to Python service fallback
+        const tokensUsed = response.data?.usageMetadata?.totalTokenCount || 0;
+        logger.info(`Chat answered by ${model}, tokens used: ${tokensUsed}`);
+        return { response: text, tokensUsed };
+      } catch (error) {
+        logger.error(`Gemini (${model}) error:`, error?.response?.data?.error?.message || error?.message || String(error));
+        // try next model, then fall through to the Python fallback
+      }
     }
   }
 
