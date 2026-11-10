@@ -24,10 +24,6 @@ services:
         sync: false
       - key: CLIENT_URL            # URL of medimind-web, e.g. https://medimind-web.onrender.com
         sync: false
-      - key: PYTHON_AI_URL         # URL of medimind-ai
-        sync: false
-      - key: AI_SERVICE_KEY        # must equal AI_SERVICE_KEY on medimind-ai
-        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: VAPID_PUBLIC_KEY      # Web Push; generate with: npx web-push generate-vapid-keys
@@ -45,22 +41,6 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: EMAIL_FROM
-        sync: false
-
-  - type: web
-    name: medimind-ai
-    runtime: python
-    plan: free
-    rootDir: ai_service
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
-    healthCheckPath: /health
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.7
-      - key: AI_SERVICE_KEY        # shared secret; the Node server sends it as X-AI-Key
-        sync: false
-      - key: ALLOWED_ORIGIN        # optional: only needed if a browser ever calls this service
         sync: false
 
   - type: web
