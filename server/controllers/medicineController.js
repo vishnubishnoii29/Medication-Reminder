@@ -66,7 +66,7 @@ exports.updateMedicine = catchAsync(async (req, res, next) => {
   const medicine = await Medicine.findOneAndUpdate(
     { _id: req.params.id, user: req.user.id },
     pick(req.body, ALLOWED),
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!medicine) {
