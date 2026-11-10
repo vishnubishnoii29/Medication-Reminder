@@ -22,7 +22,7 @@ Frontend (repo root):
 Backend (`cd server`):
 - `npm run dev` (nodemon) / `npm start` (`node index.js`) — port 5000
 - `npm run seed` / `npm run seed:clear` — populate test data (see `server/SEEDING.md`)
-- `npm test` runs Jest + Supertest (`server/tests/`, no DB needed). CI (`.github/workflows/ci.yml`) runs lint, build and both test suites.
+- `npm test` runs Jest + Supertest (`server/tests/`; DB tests use `mongodb-memory-server` via `tests/helpers/db.js`, which downloads a `mongod` binary on first run). CI (`.github/workflows/ci.yml`) runs lint, build and both test suites.
 
 AI service (`cd ai_service`):
 - `pip install -r requirements.txt && python app.py` — port 5001
@@ -37,6 +37,7 @@ Config: copy `server/.env.example` to `server/.env` (`MONGO_URI`, `JWT_SECRET`, 
 - **Entry points**: `server/index.js` creates the HTTP server, attaches Socket.io, connects Mongo, and only then calls `cronService.init(io)`. `server/app.js` holds the Express app (helmet, CORS limited to `CLIENT_URL`, a custom NoSQL-injection sanitizer that strips `$`/`.` keys, auth rate limiter on `/api/v1/auth`).
 - **API** is `/api/v1/*` (`server/routes/v1/*`, `authController.protect`/`restrictTo`); `/health` is unauthenticated. Role is never client-settable at registration; promote admins with `node scripts/make-admin.js <email>`.
 - **Reminders**: `services/cronService.js` runs every minute and matches each active `Reminder.time` string (`'08:00 AM'`) against the current time in the *user's* `settings.timezone` (`utils/timezone.js`), then emits `reminder_alert` over Socket.io and emails via `services/emailService.js` (log-only when SMTP env vars are unset).
+- **Adherence**: `routes/v1/adherenceRoutes.js` — `POST /adherence` confirms the dose from `reminder.lastTriggered` (one `AdherenceLog` per fired dose, unique on `(reminder, scheduledFor)`; also consumes inventory via `services/inventoryService.js`), `GET /adherence/today` lists today's schedule. `services/schedule.js` (`isDue`/`runsOn`, pure) applies frequency + snooze; `services/missedDoseService.js` logs unanswered doses as `missed` after `MISSED_GRACE_MINUTES` (default 60). `POST /reminders/:id/snooze` takes 5/10/15 minutes. `custom` frequency behaves as daily.
 - **Sockets**: `sockets/index.js` only authenticates the JWT handshake and joins the user to a room named by their user id; chat itself goes over REST (`chatController.js`), not sockets.
-- **AI**: `services/aiService.js` has two paths — `getPrediction` POSTs to the Flask `/api/predict` (features: mean past adherence, hour, weekday) and silently falls back to a canned "Low risk" result if the service is down; `analyzeChat` uses Gemini over REST (`GEMINI_API_KEY`, `GEMINI_MODEL`) with a fallback when no key is set.
+- **AI**: `services/aiService.js` has two paths — `getPrediction` POSTs to the Flask `/api/predict` (features: mean past adherence, hour, weekday) and falls back to a canned "Low risk" result flagged `fallback: true` if the service is down (the model is trained on synthetic data unless retrained with `train_model.py --csv`, see README); `analyzeChat` uses Gemini over REST (`GEMINI_API_KEY`, `GEMINI_MODEL`) with a fallback when no key is set.
 - **Frontend**: `src/App.jsx` routes to pages in `src/pages/` (Auth/, Dashboard, Medicines, Reminders, Analytics, Chatbot, Settings, AdminDashboard); `ProtectedRoute` guards authenticated routes; `Layout` is the shell.
