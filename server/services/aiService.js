@@ -1,12 +1,53 @@
 const axios = require('axios');
-const Groq = require('groq-sdk');
 const logger = require('../config/logger');
 
 // The URL of the Python Flask/FastAPI microservice
 const PYTHON_AI_URL = process.env.PYTHON_AI_URL || 'http://localhost:5001';
 
-// Initialize Groq client
-const groq = process.env.GROQ_API_KEY ? new Groq({ apiKey: process.env.GROQ_API_KEY }) : null;
+// Gemini (Google AI Studio) — chat model, called over REST
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const SYSTEM_PROMPT = `You are a Health Expert & Medical Assistant for MediMind.ai (medication adherence platform).
+
+EXPERTISE: Medication management, drug interactions, side effects, chronic disease, patient education, adherence strategies.
+
+RESPONSIBILITIES:
+1. Provide evidence-based health information
+2. Help users understand medications and conditions
+3. Suggest adherence improvement strategies
+4. Identify medication concerns
+5. Guide to professional care when needed
+
+TONE: Professional, compassionate, clear, non-technical.
+
+GUIDELINES:
+- Advise consulting a doctor for serious concerns or diagnoses
+- Do NOT prescribe or adjust medications
+- Prioritize patient safety
+- Do NOT replace professional medical advice
+
+You are a trusted health advisor, not a doctor.`;
+
+// Gemini needs alternating user/model turns starting with a user turn
+const toGeminiContents = (history, currentInput) => {
+  const turns = history.slice(-6).map(m => ({
+    role: m.sender === 'user' ? 'user' : 'model',
+    text: m.text
+  }));
+  // The controller saves the current message to history before calling us
+  if (turns.length && turns[turns.length - 1].role === 'user' && turns[turns.length - 1].text === currentInput) {
+    turns.pop();
+  }
+  turns.push({ role: 'user', text: currentInput });
+  const merged = [];
+  for (const t of turns) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === t.role) last.parts[0].text += `
+${t.text}`;
+    else merged.push({ role: t.role, parts: [{ text: t.text }] });
+  }
+  while (merged.length && merged[0].role !== 'user') merged.shift();
+  return merged;
+};
 
 exports.getPrediction = async (userData) => {
   try {
@@ -31,70 +72,27 @@ exports.getPrediction = async (userData) => {
 };
 
 exports.analyzeChat = async (messageHistory, currentInput) => {
-  // Try Groq API first if available
-  if (groq) {
+  // Try Gemini first if configured
+  if (process.env.GEMINI_API_KEY) {
     try {
-      // Limit message history to last 4 messages to reduce token usage (free tier optimization)
-      const recentHistory = messageHistory.slice(-4);
-      
-      // Format message history for Groq
-      const messages = recentHistory.map(msg => ({
-        role: msg.sender === 'user' ? 'user' : 'assistant',
-        content: msg.text
-      }));
+      const response = await axios.post(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+        {
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: toGeminiContents(messageHistory, currentInput),
+          generationConfig: { maxOutputTokens: 1024, temperature: 0.7 }
+        },
+        { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY }, timeout: 20000 }
+      );
 
-      const response = await groq.chat.completions.create({
-        messages: [
-          {
-            role: 'system',
-            content: `You are a Health Expert & Medical Assistant for MediMind.ai (medication adherence platform).
+      const text = response.data?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim();
+      if (!text) throw new Error('Empty Gemini response');
 
-EXPERTISE: Medication management, drug interactions, side effects, chronic disease, patient education, adherence strategies.
-
-RESPONSIBILITIES:
-1. Provide evidence-based health information
-2. Help users understand medications and conditions
-3. Suggest adherence improvement strategies
-4. Identify medication concerns
-5. Guide to professional care when needed
-
-TONE: Professional, compassionate, clear, non-technical.
-
-GUIDELINES:
-• Advise consulting a doctor for serious concerns or diagnoses
-• Do NOT prescribe or adjust medications
-• Prioritize patient safety
-• Do NOT replace professional medical advice
-
-You are a trusted health advisor, not a doctor.`
-          },
-          ...messages,
-          { role: 'user', content: currentInput }
-        ],
-        model: 'llama-3.1-8b-instant',  // Stable working model recommended by tests
-        max_tokens: 256,  // Reduced from 1024 for free tier (saves ~75% tokens)
-        temperature: 0.7
-      });
-
-      // Log token usage (for monitoring)
-      const inputTokens = response.usage?.prompt_tokens || 0;
-      const outputTokens = response.usage?.completion_tokens || 0;
-      const totalTokens = inputTokens + outputTokens;
-      
-      if (totalTokens > 1000) {
-        logger.warn(`High token usage: ${totalTokens} tokens (input: ${inputTokens}, output: ${outputTokens})`);
-      } else {
-        logger.info(`Chat tokens used: ${totalTokens} (input: ${inputTokens}, output: ${outputTokens})`);
-      }
-
-      return {
-        response: response.choices[0].message.content,
-        tokensUsed: totalTokens
-      };
+      const tokensUsed = response.data?.usageMetadata?.totalTokenCount || 0;
+      logger.info(`Chat tokens used: ${tokensUsed}`);
+      return { response: text, tokensUsed };
     } catch (error) {
-      // Log detailed Groq error when available
-      const groqError = error?.response?.data || error?.message || String(error);
-      logger.error('Groq API error:', groqError);
+      logger.error('Gemini API error:', error?.response?.data?.error?.message || error?.message || String(error));
       // Fall through to Python service fallback
     }
   }

@@ -20,7 +20,7 @@ services:
         value: 90d
       - key: MONGO_URI
         sync: false
-      - key: GROQ_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: CLIENT_URL            # URL of medimind-web, e.g. https://medimind-web.onrender.com
         sync: false
