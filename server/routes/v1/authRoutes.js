@@ -11,9 +11,11 @@ router.post('/logout', authController.logout);
 // Password reset routes (public — no auth required)
 router.post('/forgotpassword', authController.forgotPassword);
 router.patch('/resetpassword/:token', authController.resetPassword);
+router.post('/verify-email/:token', authController.verifyEmail);
 
 router.use(authController.protect);
 router.get('/me', authController.getMe);
+router.post('/resend-verification', authController.resendVerification);
 router.patch('/updateMe', authController.updateMe);
 router.get('/export', accountController.exportMyData);
 router.delete('/me', accountController.deleteMe);
