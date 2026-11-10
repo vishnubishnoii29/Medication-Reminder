@@ -6,11 +6,12 @@ const handleCastErrorDB = err => {
   return new AppError(message, 400);
 };
 
+// Never echo the duplicate value back: for an email it would confirm that the account exists.
 const handleDuplicateFieldsDB = err => {
-  const match = err.message.match(/(["'])(\\?.)*?\1/);
-  const message = match
-    ? `Duplicate field value: ${match[0]}. Please use another value!`
-    : 'Duplicate field value. Please use another value!';
+  const field = Object.keys(err.keyPattern || err.keyValue || {})[0];
+  const message = field === 'email'
+    ? 'We could not create an account with those details. If you already have one, log in or reset your password.'
+    : 'That value is already in use. Please use another one.';
   return new AppError(message, 400);
 };
 

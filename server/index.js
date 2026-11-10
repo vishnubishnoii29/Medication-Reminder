@@ -44,7 +44,12 @@ mongoose
     cronService.init(io);
   })
   .catch(err => {
+    // Without a database nothing works (the reminder cron never starts), and /health would still
+    // say "ok", so the host would never restart us. Exit so it does.
     logger.error('DB Connection Error:', err);
+    process.exitCode = 1;
+    server.close(() => process.exit(1));
+    setTimeout(() => process.exit(1), 3000).unref();
   });
 
 const port = process.env.PORT || 5000;

@@ -17,7 +17,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
-        value: 90d
+        value: 7d
       - key: MONGO_URI
         sync: false
       - key: GEMINI_API_KEY
@@ -25,6 +25,8 @@ services:
       - key: CLIENT_URL            # URL of medimind-web, e.g. https://medimind-web.onrender.com
         sync: false
       - key: PYTHON_AI_URL         # URL of medimind-ai
+        sync: false
+      - key: AI_SERVICE_KEY        # must equal AI_SERVICE_KEY on medimind-ai
         sync: false
       - key: BREVO_API_KEY
         sync: false
@@ -56,6 +58,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
+      - key: AI_SERVICE_KEY        # shared secret; the Node server sends it as X-AI-Key
+        sync: false
+      - key: ALLOWED_ORIGIN        # optional: only needed if a browser ever calls this service
+        sync: false
 
   - type: web
     name: medimind-web

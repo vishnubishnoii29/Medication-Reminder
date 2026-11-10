@@ -38,20 +38,6 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
-// Strict rate limit on auth endpoints to prevent brute force
-const authLimiter = rateLimit({
-  max: 20,
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  message: 'Too many login attempts from this IP, please try again in 15 minutes!'
-});
-// General API rate limit (disabled by default for development)
-// const limiter = rateLimit({
-//   max: 100,
-//   windowMs: 60 * 60 * 1000,
-//   message: 'Too many requests from this IP, please try again in an hour!'
-// });
-// app.use('/api', limiter);
-
 // Body parser, reading data from body into req.body
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
@@ -93,7 +79,8 @@ app.use('/api', rateLimit({
 app.use(compression());
 
 // 2) ROUTES
-app.use('/api/v1/auth', authLimiter, authRoutes);
+// (the brute-force limiter sits on the credential routes inside authRoutes)
+app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/medicines', medicineRoutes);
 app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
