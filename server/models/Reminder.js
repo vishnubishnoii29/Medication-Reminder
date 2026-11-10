@@ -43,10 +43,25 @@ const reminderSchema = new mongoose.Schema({
     enum: ['active', 'inactive'],
     default: 'active'
   },
+  // For frequency 'custom': weekdays to run on, 0 = Sunday ... 6 = Saturday (user's timezone)
+  daysOfWeek: {
+    type: [Number],
+    set: v => (Array.isArray(v) ? [...new Set(v)].sort((a, b) => a - b) : v),
+    validate: [
+      days => days.every(d => Number.isInteger(d) && d >= 0 && d <= 6),
+      'Days must be whole numbers from 0 (Sunday) to 6 (Saturday)'
+    ]
+  },
   lastTriggered: Date,
   snoozedUntil: Date
 }, {
   timestamps: true
+});
+
+reminderSchema.pre('validate', function() {
+  if (this.frequency === 'custom' && !(this.daysOfWeek && this.daysOfWeek.length)) {
+    this.invalidate('daysOfWeek', 'Choose at least one day for a custom schedule');
+  }
 });
 
 // Populate medicine data by default

@@ -3,7 +3,10 @@ const { formatTime, weekdayInTz, calendarInTz } = require('../utils/timezone');
 const GUARD_MS = 50 * 1000; // never fire twice within the same minute (restarts/overlaps)
 
 // Pure: does the reminder's frequency include this calendar day (in tz)? Ignores time of day.
-const runsOn = ({ frequency, createdAt }, date, tz) => {
+const runsOn = ({ frequency, createdAt, daysOfWeek }, date, tz) => {
+  if (frequency === 'custom' && daysOfWeek && daysOfWeek.length) {
+    return daysOfWeek.includes(weekdayInTz(date, tz));
+  }
   if (frequency === 'weekly') return weekdayInTz(date, tz) === weekdayInTz(createdAt, tz);
   if (frequency === 'monthly') {
     const day = calendarInTz(date, tz);
@@ -13,7 +16,7 @@ const runsOn = ({ frequency, createdAt }, date, tz) => {
 };
 
 // Pure: should this reminder fire at `now` for a user in timezone `tz`?
-// `custom` frequency has no day picker yet, so it behaves as daily.
+// `custom` runs on `daysOfWeek`; a legacy custom reminder with no days keeps running daily.
 const isDue = (reminder, now, tz) => {
   const { time, lastTriggered, snoozedUntil } = reminder;
 
