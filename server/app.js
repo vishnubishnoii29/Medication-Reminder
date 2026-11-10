@@ -15,8 +15,10 @@ const medicineRoutes = require('./routes/v1/medicineRoutes');
 const reminderRoutes = require('./routes/v1/reminderRoutes');
 const analyticsRoutes = require('./routes/v1/analyticsRoutes');
 const chatRoutes = require('./routes/v1/chatRoutes');
+const adminRoutes = require('./routes/v1/adminRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // 1) GLOBAL MIDDLEWARES
 
@@ -73,6 +75,18 @@ app.use((req, res, next) => {
   next();
 });
 
+// Health check (used by Render, CI and uptime monitors) — no auth, no DB
+app.get('/health', (req, res) => res.status(200).json({ status: 'ok', uptime: process.uptime() }));
+
+// General API rate limit
+app.use('/api', rateLimit({
+  max: 1000,
+  windowMs: 15 * 60 * 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: 'Too many requests from this IP, please try again later.'
+}));
+
 // Compression
 app.use(compression());
 
@@ -82,6 +96,7 @@ app.use('/api/v1/medicines', medicineRoutes);
 app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/chat', chatRoutes);
+app.use('/api/v1/admin', adminRoutes);
 
 app.use((req, res, next) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));

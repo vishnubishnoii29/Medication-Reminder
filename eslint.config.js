@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'ai_service/.venv', '.mongo']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -26,5 +26,10 @@ export default defineConfig([
       sourceType: 'script',
       parserOptions: { ecmaVersion: 'latest' },
     },
+  },
+  // Jest tests
+  {
+    files: ['server/tests/**/*.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.jest } },
   },
 ])

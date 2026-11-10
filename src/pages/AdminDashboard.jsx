@@ -1,21 +1,32 @@
-
-import { 
-  ShieldCheck, Users, Activity, Brain, Server, AlertCircle, 
-  CheckCircle, Info
+import { useEffect, useState } from 'react';
+import axios from 'axios';
+import {
+  ShieldCheck, Users, Activity, Brain, Server
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-
-const adminData = [
-  { name: 'Mon', users: 4000, alerts: 240 },
-  { name: 'Tue', users: 3000, alerts: 139 },
-  { name: 'Wed', users: 2000, alerts: 980 },
-  { name: 'Thu', users: 2780, alerts: 390 },
-  { name: 'Fri', users: 1890, alerts: 480 },
-  { name: 'Sat', users: 2390, alerts: 380 },
-  { name: 'Sun', users: 3490, alerts: 430 },
-];
+import { API_BASE } from '../config/api';
 
 const AdminDashboard = () => {
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    axios.get(`${API_BASE}/api/v1/admin/stats`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(res => setStats(res.data.data))
+      .catch(() => setError('Could not load admin stats.'));
+  }, []);
+
+  if (error) return <div className="p-6 text-red-600 font-medium">{error}</div>;
+  if (!stats) return <div className="p-6 text-slate-500">Loading...</div>;
+
+  const cards = [
+    { label: 'Total Users', value: stats.totalUsers, icon: <Users size={20} />, color: 'bg-primary', trend: `+${stats.newUsers} this week` },
+    { label: 'Medicines Tracked', value: stats.totalMedicines, icon: <Brain size={20} />, color: 'bg-ai', trend: `${stats.totalReminders} reminders` },
+    { label: 'Avg. Adherence', value: `${stats.adherenceRate}%`, icon: <Activity size={20} />, color: 'bg-emerald-500', trend: 'All users' },
+    { label: 'Active Reminders', value: stats.activeReminders, icon: <Server size={20} />, color: 'bg-amber-500', trend: `of ${stats.totalReminders} total` }
+  ];
+
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header Section */}
@@ -27,22 +38,12 @@ const AdminDashboard = () => {
           <p className="text-slate-500 font-medium mt-1">Platform monitoring, user management, and system health.</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="flex h-3 w-3 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-          </span>
-          <span className="text-sm font-bold text-slate-700">All Systems Operational</span>
         </div>
       </div>
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {[
-          { label: 'Total Active Users', value: '12,450', icon: <Users size={20} />, color: 'bg-primary', trend: '+12% this week' },
-          { label: 'AI Predictions Made', value: '842K', icon: <Brain size={20} />, color: 'bg-ai', trend: '+5% today' },
-          { label: 'Avg. Adherence', value: '88.4%', icon: <Activity size={20} />, color: 'bg-emerald-500', trend: 'Stable' },
-          { label: 'System Load', value: '24%', icon: <Server size={20} />, color: 'bg-amber-500', trend: 'Normal' }
-        ].map((stat, idx) => (
+        {cards.map((stat, idx) => (
           <div key={idx} className="glass p-6 rounded-2xl border-white/60 shadow-sm relative overflow-hidden group">
             <div className={`absolute top-0 right-0 w-16 h-16 ${stat.color} opacity-10 rounded-full blur-xl group-hover:scale-150 transition-transform`}></div>
             <div className="flex justify-between items-center mb-4">
@@ -61,15 +62,11 @@ const AdminDashboard = () => {
         {/* Main Chart */}
         <div className="lg:col-span-2 glass p-6 rounded-2xl border-white/60 shadow-sm">
           <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-bold text-slate-900">Platform Traffic & Alerts</h3>
-            <select className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 outline-none">
-              <option>Last 7 Days</option>
-              <option>Last 30 Days</option>
-            </select>
+            <h3 className="text-lg font-bold text-slate-900">Daily Adherence (last 7 days)</h3>
           </div>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={adminData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <AreaChart data={stats.daily} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#2563EB" stopOpacity={0.3}/>
@@ -81,41 +78,23 @@ const AdminDashboard = () => {
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="name" stroke="#64748b" tick={{ fontSize: 12 }} />
+                <XAxis dataKey="date" stroke="#64748b" tick={{ fontSize: 12 }} />
                 <YAxis stroke="#64748b" tick={{ fontSize: 12 }} />
                 <Tooltip contentStyle={{ borderRadius: '12px', fontSize: '12px' }} />
-                <Area type="monotone" dataKey="users" stroke="#2563EB" strokeWidth={2} fillOpacity={1} fill="url(#colorUsers)" />
-                <Area type="monotone" dataKey="alerts" stroke="#ef4444" strokeWidth={2} fillOpacity={1} fill="url(#colorAlerts)" />
+                <Area type="monotone" dataKey="adherence" stroke="#2563EB" strokeWidth={2} fillOpacity={1} fill="url(#colorUsers)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* System Logs */}
+        {/* Recent users */}
         <div className="glass p-6 rounded-2xl border-white/60 shadow-sm flex flex-col">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-lg font-bold text-slate-900">Recent Logs</h3>
-            <button className="text-primary text-sm font-bold">View All</button>
-          </div>
+          <h3 className="text-lg font-bold text-slate-900 mb-6">Newest Users</h3>
           <div className="flex-1 overflow-y-auto space-y-4 no-scrollbar">
-            {[
-              { text: 'Database backup completed', type: 'success', time: '2m ago' },
-              { text: 'High CPU usage detected on Node 3', type: 'warning', time: '15m ago' },
-              { text: 'New model V2 deployed to production', type: 'info', time: '1h ago' },
-              { text: 'Failed login attempt (IP: 192.168.1.5)', type: 'error', time: '2h ago' },
-              { text: 'Cron job #4512 executed', type: 'success', time: '3h ago' },
-            ].map((log, idx) => (
-              <div key={idx} className="flex gap-3 text-sm border-b border-slate-100 pb-3">
-                <div className="mt-0.5">
-                  {log.type === 'success' && <CheckCircle size={16} className="text-emerald-500" />}
-                  {log.type === 'warning' && <AlertCircle size={16} className="text-amber-500" />}
-                  {log.type === 'info' && <Info size={16} className="text-blue-500" />}
-                  {log.type === 'error' && <AlertCircle size={16} className="text-red-500" />}
-                </div>
-                <div>
-                  <p className="font-medium text-slate-800">{log.text}</p>
-                  <p className="text-xs text-slate-400 font-medium mt-0.5">{log.time}</p>
-                </div>
+            {stats.recentUsers.map(u => (
+              <div key={u._id} className="text-sm border-b border-slate-100 pb-3">
+                <p className="font-medium text-slate-800">{u.name} <span className="text-xs text-slate-400">({u.role})</span></p>
+                <p className="text-xs text-slate-400 font-medium mt-0.5">{u.email} · {new Date(u.createdAt).toLocaleDateString()}</p>
               </div>
             ))}
           </div>

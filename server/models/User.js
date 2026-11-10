@@ -40,7 +40,12 @@ const userSchema = new mongoose.Schema({
     notifications: {
       email: { type: Boolean, default: true },
       push: { type: Boolean, default: true },
-      sms: { type: Boolean, default: false }
+      sms: { type: Boolean, default: false },
+      sound: { type: Boolean, default: true }
+    },
+    timezone: {
+      type: String,
+      default: 'Asia/Kolkata'
     },
     theme: {
       type: String,

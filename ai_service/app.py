@@ -16,9 +16,13 @@ if os.path.exists(model_path):
     try:
         with open(model_path, 'rb') as f:
             model = pickle.load(f)
-        print("✅ ML Model loaded successfully.")
+        print("[OK] ML Model loaded successfully.")
     except Exception as e:
-        print(f"❌ Failed to load model: {e}")
+        print(f"[ERROR] Failed to load model: {e}")
+
+@app.route('/health')
+def health():
+    return jsonify({"status": "ok", "model_loaded": model is not None})
 
 @app.route('/api/predict', methods=['POST'])
 def predict():

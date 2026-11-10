@@ -25,3 +25,10 @@ dist-ssr
 .env
 server/.env
 **/.env
+
+# Local runtime & virtualenv
+.mongo/
+ai_service/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

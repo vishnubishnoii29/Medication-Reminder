@@ -1,59 +1,63 @@
 const cron = require('node-cron');
 const Reminder = require('../models/Reminder');
 const logger = require('../config/logger');
-
-// Store the socket.io instance globally for cron use
-let ioInstance;
+const { sendEmail } = require('./emailService');
+const { formatTime, DEFAULT_TZ } = require('../utils/timezone');
 
 const init = (io) => {
-  ioInstance = io;
-  
   // Run every minute
   cron.schedule('* * * * *', async () => {
     try {
       const now = new Date();
-      // Format time as '08:00 AM'
-      const currentTimeString = now.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
+
+      // Reminder.time is a wall-clock string ('08:00 AM') in each user's own timezone,
+      // so match per user instead of against the server clock.
+      const active = await Reminder.find({ status: 'active' })
+        .populate('user', 'email name settings');
+
+      const due = active.filter(r => {
+        if (!r.user) return false;
+        const tz = r.user.settings?.timezone || DEFAULT_TZ;
+        if (formatTime(now, tz) !== r.time) return false;
+        // Don't fire twice within the same minute (e.g. after a restart/overlap)
+        return !r.lastTriggered || now - r.lastTriggered > 50 * 1000;
       });
 
-      // Find active reminders for the current time
-      const dueReminders = await Reminder.find({
-        status: 'active',
-        time: currentTimeString
-      }).populate('user', 'email name settings');
+      if (due.length === 0) return;
+      logger.info(`Found ${due.length} reminders due`);
 
-      if (dueReminders.length > 0) {
-        logger.info(`Found ${dueReminders.length} reminders due at ${currentTimeString}`);
-        
-        for (const reminder of dueReminders) {
-          try {
-            // 1. Emit via WebSocket if user is online
-            if (ioInstance) {
-              const medName = reminder.medicine?.name || 'your medicine';
-              const medDose = reminder.medicine?.dosage ? ` (${reminder.medicine.dosage})` : '';
-              ioInstance.to(reminder.user._id.toString()).emit('reminder_alert', {
-                reminderId: reminder._id,
-                title: reminder.title,
-                medicine: reminder.medicine,
-                message: `It's time to take your ${medName}${medDose}`
+      for (const reminder of due) {
+        try {
+          const medName = reminder.medicine?.name || 'your medicine';
+          const medDose = reminder.medicine?.dosage ? ` (${reminder.medicine.dosage})` : '';
+          const message = `It's time to take your ${medName}${medDose}`;
+
+          // 1. Real-time alert to the user's private socket room
+          io.to(reminder.user._id.toString()).emit('reminder_alert', {
+            reminderId: reminder._id,
+            title: reminder.title,
+            medicine: reminder.medicine,
+            message
+          });
+
+          // 2. Email
+          if (reminder.notificationMethod === 'email' || reminder.user.settings?.notifications?.email) {
+            try {
+              await sendEmail({
+                to: reminder.user.email,
+                subject: `Medication reminder: ${reminder.title}`,
+                text: `Hi ${reminder.user.name},\n\n${message}.\n\n- MediMind.ai`
               });
+            } catch (mailErr) {
+              logger.error(`Email failed for ${reminder.user.email}: ${mailErr.message}`);
             }
-
-            // 2. Trigger NodeMailer (Email Service)
-            if (reminder.notificationMethod === 'email' || reminder.user.settings?.notifications?.email) {
-              // sendEmail(reminder.user.email, 'Medication Reminder', ...);
-              logger.info(`Email reminder triggered for ${reminder.user.email}`);
-            }
-
-            // 3. Update lastTriggered timestamp
-            reminder.lastTriggered = now;
-            await reminder.save();
-          } catch (reminderErr) {
-            logger.error(`Failed to process reminder ${reminder._id}:`, reminderErr);
           }
+
+          // 3. Mark as triggered
+          reminder.lastTriggered = now;
+          await reminder.save();
+        } catch (reminderErr) {
+          logger.error(`Failed to process reminder ${reminder._id}:`, reminderErr);
         }
       }
     } catch (err) {

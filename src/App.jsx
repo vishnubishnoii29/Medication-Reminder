@@ -1,17 +1,18 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
-import Landing from './pages/Landing';
-import Login from './pages/Auth/Login';
-import Register from './pages/Auth/Register';
-import ForgotPassword from './pages/Auth/ForgotPassword';
-import ResetPassword from './pages/Auth/ResetPassword';
-import Dashboard from './pages/Dashboard';
-import Medicines from './pages/Medicines';
-import Reminders from './pages/Reminders';
-import Analytics from './pages/Analytics';
-import Chatbot from './pages/Chatbot';
-import Settings from './pages/Settings';
-import AdminDashboard from './pages/AdminDashboard';
+const Landing = lazy(() => import('./pages/Landing'));
+const Login = lazy(() => import('./pages/Auth/Login'));
+const Register = lazy(() => import('./pages/Auth/Register'));
+const ForgotPassword = lazy(() => import('./pages/Auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/Auth/ResetPassword'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Medicines = lazy(() => import('./pages/Medicines'));
+const Reminders = lazy(() => import('./pages/Reminders'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Chatbot = lazy(() => import('./pages/Chatbot'));
+const Settings = lazy(() => import('./pages/Settings'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 
@@ -19,6 +20,7 @@ function App() {
   return (
     <BrowserRouter>
       <Toaster position="top-right" />
+      <Suspense fallback={<div className="p-8 text-slate-500">Loading...</div>}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
@@ -35,6 +37,7 @@ function App() {
         <Route path="/settings" element={<ProtectedRoute><Layout><Settings /></Layout></ProtectedRoute>} />
         <Route path="/admin" element={<ProtectedRoute requireAdmin={true}><Layout><AdminDashboard /></Layout></ProtectedRoute>} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

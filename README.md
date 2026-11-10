@@ -93,7 +93,7 @@ npm install
 # Create a .env file
 echo "PORT=5000" > .env
 echo "MONGO_URI=mongodb://localhost:27017/medireminder" >> .env
-echo "JWT_SECRET=your_super_secret_key" >> .env
+echo "JWT_SECRET=$(node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\")" >> .env
 
 # Start the server
 node index.js
@@ -112,71 +112,44 @@ python app.py
 
 ---
 
-## 🌐 Deployment Guide
+## 🌐 Deployment (Render + MongoDB Atlas)
 
-### Frontend Deployment (Vercel)
-The project includes a pre-configured `vercel.json`.
-1. Push the repository to GitHub.
-2. Import the project into Vercel.
-3. Ensure the Build Command is `npm run build` and Output Directory is `dist`.
-4. Deploy!
+Everything runs on **Render** via the `render.yaml` blueprint (static frontend + Node API + Python AI); the database is **MongoDB Atlas** (free M0).
 
-### Backend Deployment (Render / Railway)
-1. Connect your GitHub repository to Render/Railway.
-2. Set the root directory to `server/`.
-3. Add Environment Variables (`MONGO_URI`, `JWT_SECRET`).
-4. Start command: `node index.js`.
+1. **Atlas**: create an M0 cluster, a database user, allow network access `0.0.0.0/0`, and copy the connection string (`mongodb+srv://...`).
+2. **Render**: *New → Blueprint*, pick this repo. When prompted, fill the secrets:
 
-### AI Service Deployment (Render / Heroku)
-1. Deploy the `ai_service` folder as a Web Service.
-2. Ensure Python environment is selected.
-3. Start command: `gunicorn app:app`.
+| Service | Variable | Value |
+|---|---|---|
+| medimind-server | `MONGO_URI` | Atlas connection string |
+| medimind-server | `CLIENT_URL` | URL of `medimind-web` |
+| medimind-server | `PYTHON_AI_URL` | URL of `medimind-ai` |
+| medimind-server | `GROQ_API_KEY` | Groq key (chatbot) |
+| medimind-server | `SMTP_HOST/USER/PASS/EMAIL_FROM` | Optional; emails are only logged if unset |
+| medimind-web | `VITE_API_URL` | URL of `medimind-server` |
 
-### Deploying Backend & AI on Render (recommended)
-1. Create two services on Render (or use `render.yaml` provided):
-	 - **Service 1**: `medimind-server` (type: Web Service, environment: Node)
-		 - Root directory: `server`
-		 - Build command: `npm install`
-		 - Start command: `node index.js`
-		 - Set environment variables: `MONGO_URI`, `JWT_SECRET`, `PYTHON_AI_URL`, `CLIENT_URL`
-	 - **Service 2**: `medimind-ai` (type: Web Service, environment: Python)
-		 - Root directory: `ai_service`
-		 - Build command: `pip install -r requirements.txt`
-		 - Start command: `gunicorn app:app --bind 0.0.0.0:$PORT`
-		 - (Optional) Set `PORT` to `5001` or leave default and set `PYTHON_AI_URL` in server accordingly.
-2. Use the included `render.yaml` to deploy both services declaratively (adjust placeholders before pushing).
-3. In Render dashboard, add secrets for `MONGO_URI` and `JWT_SECRET` (mark as secure).
-4. Update `server` service `PYTHON_AI_URL` to point to the deployed `medimind-ai` URL.
-
-### Vercel (Frontend) + Render (Backend) Quick Checklist
-- Push repository to GitHub.
-- Create a Vercel project and point it at the repo for frontend deployment.
-- Create two Render services (server + ai) or import `render.yaml`.
-- Add required environment variables in Render; do NOT commit secrets to the repo.
-- Verify CORS `CLIENT_URL` on the `server` matches Vercel URL.
-
+   `JWT_SECRET` is generated automatically. The server refuses to start without it.
+3. **Keep reminders alive**: Render's free tier sleeps after ~15 min idle, which pauses the per-minute reminder cron. Ping `https://<medimind-server>/health` every 5 minutes with a free uptime monitor (e.g. UptimeRobot).
+4. **Admin user**: register normally, then `cd server && node scripts/make-admin.js you@example.com` (with `MONGO_URI` set). Registration can never self-assign roles.
 
 ---
 
-## 📄 API Documentation Overview
+## 📄 API Overview (`/api/v1`)
 
-### Authentication
-*   `POST /api/auth/register`: Register a new user.
-*   `POST /api/auth/login`: Authenticate and receive JWT.
-*   `GET /api/auth/me`: Get current user profile.
+*   **Auth**: `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgotpassword`, `PATCH /auth/resetpassword/:token`, `GET /auth/me`, `PATCH /auth/updateMe`
+*   **Medicines**: `GET|POST /medicines`, `GET|PUT|DELETE /medicines/:id`
+*   **Reminders**: `GET|POST /reminders`, `PUT|PATCH|DELETE /reminders/:id`
+*   **Analytics & AI**: `GET /analytics`, `POST /analytics/predict`
+*   **Chat**: `/chat` (REST; Groq-powered)
+*   **Admin** (role `admin`): `GET /admin/stats`
+*   **Health**: `GET /health` (server and AI service)
 
-### Medicines
-*   `GET /api/medicines`: Fetch all medicines.
-*   `POST /api/medicines`: Add a new medicine.
-*   `PUT /api/medicines/:id`: Update medicine details.
+Reminder times are stored as wall-clock strings (e.g. `08:00 AM`) and evaluated in each user's `settings.timezone` (default `Asia/Kolkata`).
 
-### Reminders
-*   `GET /api/reminders`: Fetch active reminders.
-*   `POST /api/reminders`: Create a scheduled reminder.
-
-### Analytics & AI
-*   `GET /api/analytics`: Fetch weekly adherence trends.
-*   `POST /api/analytics/predict`: Send user data to Python service and receive risk probability.
+## 🧪 Tests
+*   Server: `cd server && npm test` (Jest + Supertest, no DB required)
+*   AI service: `cd ai_service && python -m pytest`
+*   CI runs lint, build, and both suites on every push.
 
 ---
 

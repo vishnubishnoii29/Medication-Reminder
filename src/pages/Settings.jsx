@@ -20,6 +20,7 @@ const Settings = () => {
     sms: false,
     sound: true
   });
+  const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
 
@@ -34,6 +35,7 @@ const Settings = () => {
         if (res.data.status === 'success') {
           const userData = res.data.data;
           setName(userData.name);
+          setTimezone(userData.settings?.timezone || 'Asia/Kolkata');
           setEmail(userData.email);
           setNotifications(userData.settings?.notifications || { email: true, push: true, sms: false, sound: true });
           
@@ -164,10 +166,19 @@ const Settings = () => {
                   </div>
                   <div>
                     <label className="text-sm font-medium text-slate-700 block mb-2">Timezone</label>
-                    <select className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50 text-slate-600">
-                      <option>Pacific Time (US & Canada)</option>
-                      <option>Eastern Time (US & Canada)</option>
-                      <option>Greenwich Mean Time (GMT)</option>
+                    <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50 text-slate-600">
+                      {[
+                        ['Asia/Kolkata', 'India (IST)'],
+                        ['Asia/Dubai', 'Gulf (GST)'],
+                        ['Europe/London', 'London (GMT/BST)'],
+                        ['Europe/Berlin', 'Central Europe (CET)'],
+                        ['America/New_York', 'Eastern Time (US & Canada)'],
+                        ['America/Chicago', 'Central Time (US & Canada)'],
+                        ['America/Los_Angeles', 'Pacific Time (US & Canada)'],
+                        ['Asia/Singapore', 'Singapore (SGT)'],
+                        ['Australia/Sydney', 'Sydney (AEST)'],
+                        ['UTC', 'UTC']
+                      ].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   </div>
                 </div>
@@ -181,7 +192,8 @@ const Settings = () => {
                           name,
                           settings: {
                             notifications,
-                            theme: darkMode ? 'dark' : 'light'
+                            theme: darkMode ? 'dark' : 'light',
+                            timezone
                           }
                         }, {
                           headers: { Authorization: `Bearer ${token}` }
