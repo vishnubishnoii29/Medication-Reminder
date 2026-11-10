@@ -18,7 +18,7 @@ Built with a premium **glassmorphism UI**, the platform matches the aesthetic qu
 
 *   **🤖 AI/ML Prediction Engine**: Flask microservice with a scikit-learn RandomForest that estimates the probability of a missed dose from past adherence, hour and weekday. The bundled model is trained on **synthetic data**; retrain it on real logs (see *Retraining the model*).
 *   **💬 Virtual Assistant**: Gemini-powered health chatbot over REST, with a canned reply if Gemini is unavailable. It gives general information, not medical advice.
-*   **⏰ Reminder Engine**: `node-cron` fires reminders per user timezone and frequency (daily, weekly, monthly), with 5/10/15-minute snooze, in-app and browser alerts, and email. Doses nobody confirms are logged as missed after a grace period.
+*   **⏰ Reminder Engine**: `node-cron` fires reminders per user timezone and frequency (daily, weekly, monthly, or chosen weekdays), with 5/10/15-minute snooze, in-app alerts, Web Push (works with the app closed) and email. Doses nobody confirms are logged as missed after a grace period.
 *   **📊 Analytics Dashboard**: Adherence rate, weekly trends and best/worst times from real Taken/Missed logs, drawn with Recharts. Marking a dose taken also uses one unit of inventory and warns on low stock.
 *   **🎨 Premium SaaS UI/UX**: State-of-the-art Glassmorphism design, soft shadows, Framer Motion animations, and adaptive layouts.
 *   **🛡️ Role-Based Admin Panel**: Comprehensive monitoring of system health, active users, and platform logs.
@@ -123,6 +123,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 | medimind-server | `CLIENT_URL` | URL of `medimind-web` |
 | medimind-server | `PYTHON_AI_URL` | URL of `medimind-ai` |
 | medimind-server | `GEMINI_API_KEY` | Google AI Studio key (chatbot) |
+| medimind-server | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional; enables Web Push. Generate with `npx web-push generate-vapid-keys`; `VAPID_SUBJECT` is `mailto:you@example.com`. |
 | medimind-server | `BREVO_API_KEY`, `EMAIL_FROM` | Optional; emails are only logged if unset. (Render's free tier blocks SMTP, so use the Brevo API, not Gmail SMTP.) |
 | medimind-web | `VITE_API_URL` | URL of `medimind-server` |
 
@@ -134,7 +135,9 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 
 ## 📄 API Overview (`/api/v1`)
 
-*   **Auth**: `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgotpassword`, `PATCH /auth/resetpassword/:token`, `GET /auth/me`, `PATCH /auth/updateMe`
+*   **Auth**: `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `POST /auth/forgotpassword`, `PATCH /auth/resetpassword/:token`, `POST /auth/verify-email/:token`, `POST /auth/resend-verification`, `GET /auth/me`, `PATCH /auth/updateMe`
+*   **Your data**: `GET /auth/export` (JSON download of everything you own), `DELETE /auth/me` (`{ password }`, permanently deletes the account and its data)
+*   **Web Push**: `GET /push/public-key`, `POST /push/subscribe`, `POST /push/unsubscribe`
 *   **Medicines**: `GET|POST /medicines`, `GET|PUT|DELETE /medicines/:id`
 *   **Reminders**: `GET|POST /reminders`, `PUT|PATCH|DELETE /reminders/:id`, `POST /reminders/:id/snooze` (`{ minutes: 5|10|15 }`)
 *   **Adherence**: `POST /adherence` (`{ reminderId }`, confirms the last fired dose), `GET /adherence/today`
@@ -149,8 +152,14 @@ Reminder times are stored as wall-clock strings (e.g. `08:00 AM`) and evaluated 
 1. Every minute the server fires the reminders that are due (frequency and snooze aware) and records `lastTriggered`.
 2. The user confirms with **Taken** (or **Snooze**). Taken writes one `AdherenceLog` per fired dose and uses one unit of the medicine's inventory.
 3. If nothing is confirmed within `MISSED_GRACE_MINUTES` (default 60), the dose is logged as `missed`.
-4. Analytics and the AI risk estimate read these logs. `custom` frequency currently runs daily; SMS and Web Push (alerts while the tab is closed) are not implemented.
+4. Analytics and the AI risk estimate read these logs. SMS reminders are not implemented (they need an outside provider such as Twilio).
 5. Known limitations: a snoozed reminder logs only its latest firing (the original firing is not recorded as missed), and around daylight-saving changes a time inside the skipped hour is not fired that day while a time in the repeated hour can fire twice.
+
+### Email verification
+New accounts get a confirmation link (valid 24 h). It is a *soft* gate: unverified users can use the app, but reminder **emails** are only sent to verified addresses (accounts created before this feature count as verified). The in-app banner offers a resend. Without `BREVO_API_KEY`/SMTP the link is only logged by the server.
+
+### Web Push
+Set the three `VAPID_*` variables (see `server/.env.example`), then each user turns it on under **Settings → Notifications**. A service worker (`public/sw.js`) shows the notification only when no MediMind tab is visible, so users are not alerted twice. Web Push needs HTTPS (localhost is allowed for development) and, on iOS, the app added to the Home Screen. Subscriptions the push service reports as expired are removed automatically.
 
 ### Retraining the model
 The shipped `model.pkl` is trained on synthetic data (`/health` reports `trained_on`). Once you have real logs: `cd server && node scripts/export-adherence.js ../ai_service/adherence.csv`, then `cd ai_service && python train_model.py --csv adherence.csv`. It needs at least 200 rows with both outcomes, otherwise it falls back to synthetic data.
@@ -165,6 +174,7 @@ The shipped `model.pkl` is trained on synthetic data (`/health` reports `trained
 ## 🔒 Security & Privacy
 
 *   **Passwords**: Salted and hashed using `bcrypt` (Cost Factor: 12).
+*   **Your data**: Users can export everything they own and permanently delete their account from Settings → Data & Privacy (password required).
 *   **Routes**: Protected via custom JWT Middleware checking token validity on every secure request.
 *   **Data Isolation**: All database queries strictly scope to `req.user.id`, and create/update endpoints whitelist writable fields so clients cannot reassign records to another user.
 

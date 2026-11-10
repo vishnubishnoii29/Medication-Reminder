@@ -5,7 +5,8 @@ const { sendEmail } = require('./emailService');
 const { DEFAULT_TZ } = require('../utils/timezone');
 const { isDue } = require('./schedule');
 const { markMissed } = require('./missedDoseService');
-const { shouldEmail } = require('./notificationPolicy');
+const { shouldEmail, shouldPush } = require('./notificationPolicy');
+const { sendToUser } = require('./pushService');
 
 const graceMinutes = () => Number(process.env.MISSED_GRACE_MINUTES) || 60;
 
@@ -49,7 +50,18 @@ const init = (io) => {
             message
           });
 
-          // 2. Email
+          // 2. Web Push (reaches devices even when no tab is open); never throws
+          if (shouldPush(reminder.user)) {
+            await sendToUser(reminder.user._id, {
+              title: reminder.title,
+              body: message,
+              reminderId: reminder._id,
+              tag: `reminder-${reminder._id}`,
+              url: '/dashboard'
+            });
+          }
+
+          // 3. Email
           if (shouldEmail(reminder.user, reminder)) {
             try {
               await sendEmail({
@@ -62,7 +74,7 @@ const init = (io) => {
             }
           }
 
-          // 3. Mark as triggered
+          // 4. Mark as triggered
           reminder.lastTriggered = now;
           reminder.snoozedUntil = undefined;
           await reminder.save();
