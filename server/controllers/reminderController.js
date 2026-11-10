@@ -54,7 +54,7 @@ exports.updateReminder = catchAsync(async (req, res, next) => {
   const reminder = await Reminder.findOneAndUpdate(
     { _id: req.params.id, user: req.user.id },
     body,
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
 
   if (!reminder) {

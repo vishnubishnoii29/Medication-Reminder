@@ -191,7 +191,7 @@ exports.updateMe = catchAsync(async (req, res, next) => {
   if (typeof s.timezone === 'string' && isValidTimezone(s.timezone)) update['settings.timezone'] = s.timezone;
 
   const updatedUser = await User.findByIdAndUpdate(req.user.id, update, {
-    new: true,
+    returnDocument: 'after',
     runValidators: true
   });
 
