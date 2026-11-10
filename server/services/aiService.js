@@ -5,7 +5,7 @@ const logger = require('../config/logger');
 const PYTHON_AI_URL = process.env.PYTHON_AI_URL || 'http://localhost:5001';
 
 // Gemini (Google AI Studio) — chat model, called over REST
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const SYSTEM_PROMPT = `You are a Health Expert & Medical Assistant for MediMind.ai (medication adherence platform).
 
 EXPERTISE: Medication management, drug interactions, side effects, chronic disease, patient education, adherence strategies.
