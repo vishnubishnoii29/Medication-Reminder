@@ -52,22 +52,23 @@ const sendErrorProd = (err, res) => {
 
 // eslint-disable-next-line no-unused-vars
 module.exports = (err, req, res, next) => {
-  console.error('ERROR trapped in handler:', err);
   err.statusCode = err.statusCode || 500;
   err.status = err.status || 'error';
 
+  // Map known library errors to operational AppErrors. Check the original err:
+  // `name` lives on the prototype, so a spread copy would lose it.
+  let error = err;
+  if (err.name === 'CastError') error = handleCastErrorDB(err);
+  else if (err.code === 11000) error = handleDuplicateFieldsDB(err);
+  else if (err.name === 'ValidationError') error = handleValidationErrorDB(err);
+  else if (err.name === 'JsonWebTokenError') error = handleJWTError();
+  else if (err.name === 'TokenExpiredError') error = handleJWTExpiredError();
+
+  if (error.statusCode >= 500) logger.error('Unhandled error:', err);
+
   if (process.env.NODE_ENV === 'development') {
-    sendErrorDev(err, res);
+    sendErrorDev(error, res);
   } else {
-    let error = { ...err };
-    error.message = err.message;
-
-    if (error.name === 'CastError') error = handleCastErrorDB(error);
-    if (error.code === 11000) error = handleDuplicateFieldsDB(error);
-    if (error.name === 'ValidationError') error = handleValidationErrorDB(error);
-    if (error.name === 'JsonWebTokenError') error = handleJWTError();
-    if (error.name === 'TokenExpiredError') error = handleJWTExpiredError();
-
     sendErrorProd(error, res);
   }
 };

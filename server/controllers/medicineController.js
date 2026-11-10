@@ -1,11 +1,12 @@
 const Medicine = require('../models/Medicine');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
+const pick = require('../utils/pick');
+
+const ALLOWED = ['name', 'dosage', 'type', 'frequency', 'instruction', 'priority', 'inventory', 'notes', 'status'];
 
 exports.createMedicine = catchAsync(async (req, res) => {
-  req.body.user = req.user.id;
-  
-  const newMedicine = await Medicine.create(req.body);
+  const newMedicine = await Medicine.create({ ...pick(req.body, ALLOWED), user: req.user.id });
 
   res.status(201).json({
     status: 'success',
@@ -63,7 +64,7 @@ exports.getMedicine = catchAsync(async (req, res, next) => {
 exports.updateMedicine = catchAsync(async (req, res, next) => {
   const medicine = await Medicine.findOneAndUpdate(
     { _id: req.params.id, user: req.user.id },
-    req.body,
+    pick(req.body, ALLOWED),
     { new: true, runValidators: true }
   );
 

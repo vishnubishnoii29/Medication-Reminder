@@ -1,11 +1,21 @@
 const Reminder = require('../models/Reminder');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
+const pick = require('../utils/pick');
+const Medicine = require('../models/Medicine');
 
-exports.createReminder = catchAsync(async (req, res) => {
-  req.body.user = req.user.id;
-  
-  const newReminder = await Reminder.create(req.body);
+const ALLOWED = ['medicine', 'title', 'time', 'frequency', 'notificationMethod', 'priority', 'status'];
+
+// A reminder may only point at one of the caller's own medicines.
+const ownsMedicine = (medicineId, userId) => Medicine.exists({ _id: medicineId, user: userId });
+
+exports.createReminder = catchAsync(async (req, res, next) => {
+  const body = pick(req.body, ALLOWED);
+  if (!body.medicine || !(await ownsMedicine(body.medicine, req.user.id))) {
+    return next(new AppError('Please choose one of your own medicines', 400));
+  }
+
+  const newReminder = await Reminder.create({ ...body, user: req.user.id });
 
   res.status(201).json({
     status: 'success',
@@ -24,9 +34,14 @@ exports.getAllReminders = catchAsync(async (req, res) => {
 });
 
 exports.updateReminder = catchAsync(async (req, res, next) => {
+  const body = pick(req.body, ALLOWED);
+  if (body.medicine && !(await ownsMedicine(body.medicine, req.user.id))) {
+    return next(new AppError('Please choose one of your own medicines', 400));
+  }
+
   const reminder = await Reminder.findOneAndUpdate(
     { _id: req.params.id, user: req.user.id },
-    req.body,
+    body,
     { new: true, runValidators: true }
   );
 
