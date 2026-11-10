@@ -34,14 +34,67 @@ const createSendToken = (user, statusCode, res) => {
   });
 };
 
+const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
+
+// Stores a fresh hashed token on the user and emails the link. Email failure is logged,
+// not thrown: the user can ask for another link from the app.
+const issueVerification = async (user) => {
+  const raw = crypto.randomBytes(32).toString('hex');
+  user.emailVerificationToken = hashToken(raw);
+  user.emailVerificationExpires = Date.now() + VERIFY_TTL_MS;
+  await user.save({ validateBeforeSave: false });
+
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: 'Confirm your MediMind.ai email',
+      text: `Hi ${user.name},
+
+Confirm your email so we can send you medication reminders:
+${clientUrl}/verify-email/${raw}
+
+The link is valid for 24 hours. If you didn't sign up, ignore this email.`
+    });
+  } catch (err) {
+    require('../config/logger').error('Verification email failed:', err.message);
+  }
+};
+
 exports.register = catchAsync(async (req, res) => {
   const newUser = await User.create({
     name: req.body.name,
     email: req.body.email,
-    password: req.body.password
+    password: req.body.password,
+    emailVerified: false
   });
+  await issueVerification(newUser);
 
   createSendToken(newUser, 201, res);
+});
+
+// POST /auth/verify-email/:token (public: the link may be opened in another browser)
+exports.verifyEmail = catchAsync(async (req, res, next) => {
+  const user = await User.findOne({
+    emailVerificationToken: hashToken(req.params.token),
+    emailVerificationExpires: { $gt: Date.now() }
+  });
+  if (!user) return next(new AppError('This verification link is invalid or has expired.', 400));
+
+  user.emailVerified = true;
+  user.emailVerificationToken = undefined;
+  user.emailVerificationExpires = undefined;
+  await user.save({ validateBeforeSave: false });
+
+  res.status(200).json({ status: 'success', message: 'Email verified.' });
+});
+
+// POST /auth/resend-verification (logged in)
+exports.resendVerification = catchAsync(async (req, res, next) => {
+  if (req.user.emailVerified !== false) return next(new AppError('Your email is already verified.', 400));
+  await issueVerification(req.user);
+  res.status(200).json({ status: 'success', message: 'Verification email sent.' });
 });
 
 exports.login = catchAsync(async (req, res, next) => {

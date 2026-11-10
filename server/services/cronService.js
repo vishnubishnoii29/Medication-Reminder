@@ -5,6 +5,7 @@ const { sendEmail } = require('./emailService');
 const { DEFAULT_TZ } = require('../utils/timezone');
 const { isDue } = require('./schedule');
 const { markMissed } = require('./missedDoseService');
+const { shouldEmail } = require('./notificationPolicy');
 
 const graceMinutes = () => Number(process.env.MISSED_GRACE_MINUTES) || 60;
 
@@ -26,7 +27,7 @@ const init = (io) => {
       // Reminder.time is a wall-clock string ('08:00 AM') in each user's own timezone,
       // so match per user instead of against the server clock.
       const active = await Reminder.find({ status: 'active' })
-        .populate('user', 'email name settings');
+        .populate('user', 'email name settings emailVerified');
 
       // isDue handles frequency, snooze and the same-minute de-dupe guard
       const due = active.filter(r => r.user && isDue(r, now, r.user.settings?.timezone || DEFAULT_TZ));
@@ -49,7 +50,7 @@ const init = (io) => {
           });
 
           // 2. Email
-          if (reminder.notificationMethod === 'email' || reminder.user.settings?.notifications?.email) {
+          if (shouldEmail(reminder.user, reminder)) {
             try {
               await sendEmail({
                 to: reminder.user.email,

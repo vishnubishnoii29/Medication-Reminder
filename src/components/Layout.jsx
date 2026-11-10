@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
 import adherenceApi from '../config/adherenceApi';
 import { getThemePref } from '../config/theme';
+import VerifyEmailBanner from './VerifyEmailBanner';
 
 const faqs = [
   { title: 'How to add a medicine?', link: '/medicines' },
@@ -443,6 +444,7 @@ const Layout = ({ children }) => {
 
         {/* Page Content */}
         <main className="flex-1 w-full relative">
+          <VerifyEmailBanner />
           {children}
         </main>
 

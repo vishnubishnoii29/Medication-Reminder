@@ -29,8 +29,12 @@ const userSchema = new mongoose.Schema({
     default: 35
   },
   passwordChangedAt: Date,
-  passwordResetToken: String,
-  passwordResetExpires: Date,
+  passwordResetToken: { type: String, select: false },
+  passwordResetExpires: { type: Date, select: false },
+  // Absent on accounts created before verification existed; those count as verified.
+  emailVerified: Boolean,
+  emailVerificationToken: { type: String, select: false },
+  emailVerificationExpires: { type: Date, select: false },
   active: {
     type: Boolean,
     default: true,
@@ -55,6 +59,15 @@ const userSchema = new mongoose.Schema({
   }
 }, {
   timestamps: true
+});
+
+// Never serialise credentials or one-time tokens, even when they were just set on the document
+const HIDDEN_FIELDS = ['password', 'passwordResetToken', 'passwordResetExpires', 'emailVerificationToken', 'emailVerificationExpires'];
+userSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    HIDDEN_FIELDS.forEach(field => delete ret[field]);
+    return ret;
+  }
 });
 
 userSchema.pre('save', async function() {
