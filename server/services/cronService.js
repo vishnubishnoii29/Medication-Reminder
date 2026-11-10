@@ -4,12 +4,24 @@ const logger = require('../config/logger');
 const { sendEmail } = require('./emailService');
 const { DEFAULT_TZ } = require('../utils/timezone');
 const { isDue } = require('./schedule');
+const { markMissed } = require('./missedDoseService');
+
+const graceMinutes = () => Number(process.env.MISSED_GRACE_MINUTES) || 60;
 
 const init = (io) => {
   // Run every minute
   cron.schedule('* * * * *', async () => {
+    const now = new Date();
+
+    // Doses that fired but got no answer within the grace period become "missed"
     try {
-      const now = new Date();
+      const marked = await markMissed(now, graceMinutes());
+      if (marked > 0) logger.info(`Marked ${marked} doses as missed`);
+    } catch (err) {
+      logger.error('Missed-dose sweep failed:', err);
+    }
+
+    try {
 
       // Reminder.time is a wall-clock string ('08:00 AM') in each user's own timezone,
       // so match per user instead of against the server clock.
