@@ -30,6 +30,7 @@ const io = new Server(server, {
   }
 });
 socketHandler(io);
+app.set('io', io); // lets controllers emit to a user's socket room
 
 // Database Connection
 const DB = process.env.MONGO_URI || 'mongodb://localhost:27017/medimind';

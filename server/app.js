@@ -16,6 +16,7 @@ const reminderRoutes = require('./routes/v1/reminderRoutes');
 const analyticsRoutes = require('./routes/v1/analyticsRoutes');
 const chatRoutes = require('./routes/v1/chatRoutes');
 const adminRoutes = require('./routes/v1/adminRoutes');
+const adherenceRoutes = require('./routes/v1/adherenceRoutes');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -97,6 +98,7 @@ app.use('/api/v1/reminders', reminderRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/chat', chatRoutes);
 app.use('/api/v1/admin', adminRoutes);
+app.use('/api/v1/adherence', adherenceRoutes);
 
 app.use((req, res, next) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));

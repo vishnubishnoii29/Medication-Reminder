@@ -15,6 +15,12 @@ const adherenceLogSchema = new mongoose.Schema({
     type: Date,
     default: Date.now
   },
+  // The instant the reminder fired; identifies which dose this log answers.
+  scheduledFor: {
+    type: Date,
+    required: [true, 'Log must record when the dose was scheduled']
+  },
+  takenAt: Date,
   status: {
     type: String,
     enum: ['taken', 'missed'],
@@ -24,9 +30,9 @@ const adherenceLogSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Compound index to prevent duplicate logs for the same reminder on the same day
-// (assuming daily reminders for simplicity, or we can just rely on timestamps)
-adherenceLogSchema.index({ user: 1, reminder: 1, date: 1 }, { unique: false });
+// One log per fired dose: makes "taken" idempotent and keeps the missed sweep from double-logging
+adherenceLogSchema.index({ reminder: 1, scheduledFor: 1 }, { unique: true });
+adherenceLogSchema.index({ user: 1, date: 1 });
 
 const AdherenceLog = mongoose.model('AdherenceLog', adherenceLogSchema);
 module.exports = AdherenceLog;
