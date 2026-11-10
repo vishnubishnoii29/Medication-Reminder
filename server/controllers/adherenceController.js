@@ -4,6 +4,7 @@ const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const { dateKey, DEFAULT_TZ } = require('../utils/timezone');
 const { consumeDose } = require('../services/inventoryService');
+const { runsOn } = require('../services/schedule');
 
 // POST /adherence { reminderId }: confirm the dose from the reminder's most recent firing.
 exports.markTaken = catchAsync(async (req, res, next) => {
@@ -34,6 +35,9 @@ exports.markTaken = catchAsync(async (req, res, next) => {
     ? await consumeDose(reminder.medicine._id || reminder.medicine, req.app.get('io'))
     : { currentQuantity: undefined, lowStock: false };
 
+  // Confirming the dose cancels any pending snooze for it.
+  if (reminder.snoozedUntil) await Reminder.updateOne({ _id: reminder._id }, { $unset: { snoozedUntil: 1 } });
+
   const log = await AdherenceLog.findOne(filter);
   res.status(200).json({ status: 'success', data: log, inventory });
 });
@@ -43,8 +47,12 @@ exports.getToday = catchAsync(async (req, res) => {
   const tz = req.user.settings?.timezone || DEFAULT_TZ;
   const today = dateKey(new Date(), tz);
 
-  const reminders = await Reminder.find({ user: req.user.id, status: 'active' }).sort('time');
-  const firedToday = reminders.filter(r => r.lastTriggered && dateKey(r.lastTriggered, tz) === today);
+  const now = new Date();
+  const all = await Reminder.find({ user: req.user.id, status: 'active' }).sort('time');
+  const firedOn = (r) => r.lastTriggered && dateKey(r.lastTriggered, tz) === today;
+  // Today's schedule: reminders whose frequency includes today, plus any that already fired today (e.g. a snooze)
+  const reminders = all.filter(r => firedOn(r) || runsOn(r, now, tz));
+  const firedToday = reminders.filter(firedOn);
   const logs = await AdherenceLog.find({
     reminder: { $in: firedToday.map(r => r._id) },
     scheduledFor: { $in: firedToday.map(r => r.lastTriggered) }

@@ -43,7 +43,8 @@ const reminderSchema = new mongoose.Schema({
     enum: ['active', 'inactive'],
     default: 'active'
   },
-  lastTriggered: Date
+  lastTriggered: Date,
+  snoozedUntil: Date
 }, {
   timestamps: true
 });

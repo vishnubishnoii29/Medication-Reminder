@@ -137,4 +137,22 @@ describe('GET /api/v1/adherence/today', () => {
     const res = await request(app).get('/api/v1/adherence/today').set(auth(a.token));
     expect(res.body.data).toEqual([]);
   });
+
+  test('hides weekly reminders that do not run today, shows daily ones', async () => {
+    const { user, token } = await db.makeUser();
+    const medicine = await Medicine.create({ user: user._id, name: 'X', dosage: '1 mg', type: 'tablet' });
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    const weekly = await Reminder.create({
+      user: user._id, medicine: medicine._id, title: 'Weekly', time: '08:00 AM',
+      frequency: 'weekly', createdAt: threeDaysAgo
+    });
+    const daily = await Reminder.create({
+      user: user._id, medicine: medicine._id, title: 'Daily', time: '08:00 AM', frequency: 'daily'
+    });
+
+    const res = await request(app).get('/api/v1/adherence/today').set(auth(token));
+    const ids = res.body.data.map(r => String(r.reminderId));
+    expect(ids).toContain(String(daily._id));
+    expect(ids).not.toContain(String(weekly._id));
+  });
 });

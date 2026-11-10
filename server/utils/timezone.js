@@ -26,4 +26,16 @@ const dateKey = (date, tz) => {
   }).format(date);
 };
 
-module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey };
+// Weekday (0 = Sunday ... 6 = Saturday) in the given timezone
+const weekdayInTz = (date, tz) => {
+  const [y, m, d] = dateKey(date, tz).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+};
+
+// Year, month (1-12), day of month and length of that month, in the given timezone
+const calendarInTz = (date, tz) => {
+  const [year, month, day] = dateKey(date, tz).split('-').map(Number);
+  return { year, month, day, daysInMonth: new Date(Date.UTC(year, month, 0)).getUTCDate() };
+};
+
+module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey, weekdayInTz, calendarInTz };

@@ -11,6 +11,8 @@ router
   .get(reminderController.getAllReminders)
   .post(reminderController.createReminder);
 
+router.post('/:id/snooze', reminderController.snoozeReminder);
+
 router
   .route('/:id')
   .put(reminderController.updateReminder)
