@@ -125,7 +125,7 @@ Everything runs on **Render** via the `render.yaml` blueprint (static frontend +
 | medimind-server | `CLIENT_URL` | URL of `medimind-web` |
 | medimind-server | `PYTHON_AI_URL` | URL of `medimind-ai` |
 | medimind-server | `GEMINI_API_KEY` | Google AI Studio key (chatbot) |
-| medimind-server | `SMTP_HOST/USER/PASS/EMAIL_FROM` | Optional; emails are only logged if unset |
+| medimind-server | `BREVO_API_KEY`, `EMAIL_FROM` | Optional; emails are only logged if unset. (Render's free tier blocks SMTP, so use the Brevo API, not Gmail SMTP.) |
 | medimind-web | `VITE_API_URL` | URL of `medimind-server` |
 
    `JWT_SECRET` is generated automatically. The server refuses to start without it.

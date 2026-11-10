@@ -26,6 +26,8 @@ services:
         sync: false
       - key: PYTHON_AI_URL         # URL of medimind-ai
         sync: false
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

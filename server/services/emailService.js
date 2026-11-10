@@ -1,3 +1,4 @@
+const axios = require('axios');
 const nodemailer = require('nodemailer');
 const logger = require('../config/logger');
 
@@ -18,6 +19,18 @@ const getTransporter = () => {
 
 // Sends an email, or logs it when SMTP is not configured (dev / unconfigured deploys).
 exports.sendEmail = async ({ to, subject, text }) => {
+  // Preferred: Brevo HTTP API (works on hosts that block SMTP ports, e.g. Render free tier)
+  if (process.env.BREVO_API_KEY) {
+    const from = process.env.EMAIL_FROM || process.env.SMTP_USER;
+    await axios.post('https://api.brevo.com/v3/smtp/email', {
+      sender: { name: 'MediMind.ai', email: from },
+      to: [{ email: to }],
+      subject,
+      textContent: text
+    }, { headers: { 'api-key': process.env.BREVO_API_KEY }, timeout: 15000 });
+    return { sent: true };
+  }
+
   const t = getTransporter();
   if (!t) {
     logger.warn(`SMTP not configured; email to ${to} not sent. Subject: ${subject}`);
