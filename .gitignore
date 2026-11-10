@@ -32,3 +32,8 @@ ai_service/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Any credential files
+*.env
+!.env.example
+!**/.env.example
