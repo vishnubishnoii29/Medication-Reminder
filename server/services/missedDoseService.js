@@ -1,0 +1,27 @@
+const Reminder = require('../models/Reminder');
+const AdherenceLog = require('../models/AdherenceLog');
+
+const LOOKBACK_MS = 48 * 60 * 60 * 1000; // don't retroactively mark very old firings
+
+// Inserts a `missed` log for every fired dose that got no answer within the grace period.
+// Idempotent: the upsert is keyed on (reminder, scheduledFor) and never overwrites an existing
+// log, so a `taken` dose stays taken and re-running adds nothing. Returns the number inserted.
+exports.markMissed = async (now = new Date(), graceMinutes = 60) => {
+  const reminders = await Reminder.find({
+    status: 'active',
+    lastTriggered: {
+      $lte: new Date(now.getTime() - graceMinutes * 60 * 1000),
+      $gte: new Date(now.getTime() - LOOKBACK_MS)
+    }
+  });
+  if (reminders.length === 0) return 0;
+
+  const result = await AdherenceLog.bulkWrite(reminders.map(r => ({
+    updateOne: {
+      filter: { reminder: r._id, scheduledFor: r.lastTriggered },
+      update: { $setOnInsert: { user: r.user, date: r.lastTriggered, status: 'missed' } },
+      upsert: true
+    }
+  })));
+  return result.upsertedCount;
+};
