@@ -105,10 +105,10 @@ const Login = () => {
 
             <form onSubmit={handleSubmit} className="space-y-6">
               <div>
-                <label className="text-sm font-medium text-slate-700 block mb-2">Email Address</label>
+                <label htmlFor="login-email" className="text-sm font-medium text-slate-700 block mb-2">Email Address</label>
                 <div className="relative">
                   <input 
-                    type="email" 
+                    id="login-email" autoComplete="email" type="email" 
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50 dark:bg-slate-800/50 dark:text-white"
@@ -120,10 +120,10 @@ const Login = () => {
               </div>
 
               <div>
-                <label className="text-sm font-medium text-slate-700 block mb-2">Password</label>
+                <label htmlFor="login-password" className="text-sm font-medium text-slate-700 block mb-2">Password</label>
                 <div className="relative">
                   <input 
-                    type={showPassword ? 'text' : 'password'} 
+                    id="login-password" autoComplete="current-password" type={showPassword ? 'text' : 'password'} 
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full pl-11 pr-12 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all bg-white/50 dark:bg-slate-800/50 dark:text-white"
@@ -133,7 +133,7 @@ const Login = () => {
                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                   <button 
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -142,11 +142,7 @@ const Login = () => {
               </div>
 
               <div className="flex items-center justify-between text-sm">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary/20" />
-                  <span className="text-slate-600 font-medium">Remember me</span>
-                </label>
-                {/* FIX: class → className */}
+                <span aria-hidden="true" />
                 <Link to="/forgot-password" className="text-primary hover:text-blue-700 font-medium transition-colors">Forgot password?</Link>
               </div>
 

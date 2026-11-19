@@ -13,6 +13,8 @@ import toast from 'react-hot-toast';
 import { API_BASE } from '../config/api';
 import adherenceApi from '../config/adherenceApi';
 import { getThemePref } from '../config/theme';
+import { readJson } from '../config/storage';
+import { signOut } from '../config/session';
 import VerifyEmailBanner from './VerifyEmailBanner';
 
 const faqs = [
@@ -33,19 +35,14 @@ const Layout = ({ children }) => {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const darkMode = themePref === 'system' ? systemDark : themePref === 'dark';
   const [user] = useState(() => {
-    const saved = localStorage.getItem('user');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed.name) return parsed;
-    }
-    return { name: 'User' };
+    const saved = readJson('user', null);
+    return saved && saved.name ? saved : { name: 'User' };
   });
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState(() => {
-    const saved = localStorage.getItem('user_notifications');
-    if (saved) return JSON.parse(saved);
-    return [];
+    const saved = readJson('user_notifications', []);
+    return Array.isArray(saved) ? saved : [];
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -127,7 +124,7 @@ const Layout = ({ children }) => {
   };
 
   useEffect(() => {
-    const fetchRemindersAndMeds = async () => {
+    const fetchMedicines = async () => {
       const token = localStorage.getItem('token');
       if (!token) return;
       try {
@@ -138,37 +135,11 @@ const Layout = ({ children }) => {
         if (medsRes.data.status === 'success') {
           setMedicines(medsRes.data.data);
         }
-
-        // Fetch Reminders
-        const remindersRes = await axios.get(`${API_BASE}/api/v1/reminders`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (remindersRes.data.status === 'success') {
-          const fetchedReminders = remindersRes.data.data;
-          
-          // Map reminders to notifications
-          const reminderNotifications = fetchedReminders.map(rem => ({
-            id: rem._id,
-            text: `Time to take: ${rem.title}`,
-            time: rem.time,
-            read: false
-          }));
-
-          // Merge with existing notifications from localStorage (to preserve read status)
-          const saved = JSON.parse(localStorage.getItem('user_notifications') || '[]');
-          
-          const merged = reminderNotifications.map(n => {
-            const savedN = saved.find(s => s.id === n.id);
-            return savedN ? { ...n, read: savedN.read } : n;
-          });
-
-          setNotifications(merged);
-        }
       } catch (err) {
         console.error('Failed to fetch data in layout:', err);
       }
     };
-    fetchRemindersAndMeds();
+    fetchMedicines();
   }, []);
 
   useEffect(() => {
@@ -233,9 +204,8 @@ const Layout = ({ children }) => {
     localStorage.setItem('theme', next);
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+  const handleLogout = async () => {
+    await signOut();
     navigate('/login');
   };
 

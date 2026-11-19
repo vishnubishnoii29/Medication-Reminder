@@ -372,6 +372,7 @@ const Chatbot = () => {
           </div>
           <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
             AI assistant, not a doctor. It can make mistakes and does not replace medical advice. In an emergency call your local emergency number.
+            Your messages are processed by Google's Gemini service to write the replies, so avoid sharing details you would not want a third party to see.
           </p>
         </div>
       </div>

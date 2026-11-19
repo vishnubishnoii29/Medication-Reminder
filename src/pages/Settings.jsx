@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import axios from 'axios';
 import { API_BASE } from '../config/api';
 import { getThemePref, applyTheme } from '../config/theme';
+import { signOut } from '../config/session';
 import { Settings as SettingsIcon, User, Bell, Moon, Sun, 
   Smartphone, Globe, Volume2, LogOut, ShieldCheck
 } from 'lucide-react';
@@ -102,14 +103,7 @@ const Settings = () => {
             <button 
               className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors"
               onClick={async () => {
-                const token = localStorage.getItem('token');
-                try {
-                  await axios.post(`${API_BASE}/api/v1/auth/logout`, {}, {
-                    headers: { Authorization: `Bearer ${token}` }
-                  });
-                } catch { /* proceed even if server call fails */ }
-                localStorage.removeItem('token');
-                localStorage.removeItem('user');
+                await signOut();
                 navigate('/login');
               }}
             >
