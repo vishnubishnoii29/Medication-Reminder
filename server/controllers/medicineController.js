@@ -1,4 +1,5 @@
 const Medicine = require('../models/Medicine');
+const Reminder = require('../models/Reminder');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const pick = require('../utils/pick');
@@ -6,9 +7,14 @@ const pick = require('../utils/pick');
 const FILTERABLE = ['status', 'type', 'priority', 'frequency'];
 const SORTABLE = ['name', 'createdAt', 'updatedAt', 'priority', 'status'];
 const MAX_LIMIT = 100;
+const MAX_MEDICINES_PER_USER = 200;
+const INVENTORY_FIELDS = ['totalQuantity', 'currentQuantity', 'alertThreshold'];
 const ALLOWED = ['name', 'dosage', 'type', 'frequency', 'instruction', 'priority', 'inventory', 'notes', 'status'];
 
-exports.createMedicine = catchAsync(async (req, res) => {
+exports.createMedicine = catchAsync(async (req, res, next) => {
+  if (await Medicine.countDocuments({ user: req.user.id }) >= MAX_MEDICINES_PER_USER) {
+    return next(new AppError(`You can have at most ${MAX_MEDICINES_PER_USER} medicines`, 409));
+  }
   const newMedicine = await Medicine.create({ ...pick(req.body, ALLOWED), user: req.user.id });
 
   res.status(201).json({
@@ -63,9 +69,19 @@ exports.getMedicine = catchAsync(async (req, res, next) => {
 });
 
 exports.updateMedicine = catchAsync(async (req, res, next) => {
+  const update = pick(req.body, ALLOWED);
+  // Update only the inventory fields that were sent: replacing the whole sub-document reset the
+  // others (a lone currentQuantity wiped totalQuantity and switched low-stock tracking off)
+  if (update.inventory && typeof update.inventory === 'object') {
+    INVENTORY_FIELDS.forEach(f => {
+      if (update.inventory[f] !== undefined) update[`inventory.${f}`] = update.inventory[f];
+    });
+  }
+  delete update.inventory;
+
   const medicine = await Medicine.findOneAndUpdate(
     { _id: req.params.id, user: req.user.id },
-    pick(req.body, ALLOWED),
+    update,
     { returnDocument: 'after', runValidators: true }
   );
 
@@ -86,8 +102,8 @@ exports.deleteMedicine = catchAsync(async (req, res, next) => {
     return next(new AppError('No medicine found with that ID', 404));
   }
 
-  res.status(204).json({
-    status: 'success',
-    data: null
-  });
+  // Its reminders have nothing left to remind about. Adherence history is kept for the analytics.
+  await Reminder.deleteMany({ medicine: medicine._id, user: req.user.id });
+
+  res.status(204).send();
 });

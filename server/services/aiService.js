@@ -28,7 +28,7 @@ You are a trusted health advisor, not a doctor.`;
 
 // Gemini needs alternating user/model turns starting with a user turn
 const toGeminiContents = (history, currentInput) => {
-  const turns = history.slice(-6).map(m => ({
+  const turns = history.filter(m => !m.fallback).slice(-6).map(m => ({
     role: m.sender === 'user' ? 'user' : 'model',
     text: m.text
   }));
@@ -64,7 +64,32 @@ const riskLevelFor = (probability) => {
 // Missed-dose risk from the random forest in ml/ (evaluated here, in-process: no second service
 // to keep awake on a free host). Falls back to an "Unavailable" answer if the model or the input
 // is unusable, flagged `fallback: true` so the screens can say so.
+const unavailable = (recommendation, extra = {}) => ({
+  success: true,
+  prediction: {
+    missed_dose_probability: null,
+    risk_level: 'Unavailable',
+    confidence: null, // no model ran, so there is nothing to be confident about
+    recommendation,
+    using_real_ai: false,
+    trained_on: null,
+    fallback: true,
+    ...extra
+  }
+});
+
+// The model was trained on a user's adherence over the 21 days before a dose; with fewer recorded
+// doses than this the rate is noise, so no prediction is made rather than a made-up one.
+exports.WINDOW_DAYS = 21;
+exports.MIN_DOSES = 5;
+
 exports.getPrediction = async (userData) => {
+  if (userData.past_adherence_rates === null) {
+    return unavailable(
+      `Not enough history yet. Predictions start once you have at least ${exports.MIN_DOSES} recorded doses in the last ${exports.WINDOW_DAYS / 7} weeks.`,
+      { insufficient_data: true }
+    );
+  }
   try {
     const rates = cleanRates(userData.past_adherence_rates);
     const hour = cleanInt(userData.hour, 0, 23);
@@ -91,18 +116,7 @@ exports.getPrediction = async (userData) => {
     };
   } catch (error) {
     logger.error('Risk prediction failed:', error.message);
-    return {
-      success: true,
-      prediction: {
-        missed_dose_probability: null,
-        risk_level: 'Unavailable',
-        confidence: null, // no model ran, so there is nothing to be confident about
-        recommendation: 'Prediction is unavailable right now. Keep following your schedule.',
-        using_real_ai: false,
-        trained_on: null,
-        fallback: true
-      }
-    };
+    return unavailable('Prediction is unavailable right now. Keep following your schedule.');
   }
 };
 
@@ -136,6 +150,7 @@ exports.analyzeChat = async (messageHistory, currentInput) => {
 
   // Gemini unavailable or not configured: graceful canned reply (never throws, so the session stays intact)
   return {
-    response: "I'm having trouble connecting to the AI engine right now. Please try again in a moment, or check your medication schedule on the Reminders page."
+    response: "I'm having trouble connecting to the AI engine right now. Please try again in a moment, or check your medication schedule on the Reminders page.",
+    fallback: true
   };
 };

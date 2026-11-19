@@ -13,7 +13,9 @@ const reminderSchema = new mongoose.Schema({
   },
   title: {
     type: String,
-    required: [true, 'Reminder must have a title']
+    required: [true, 'Reminder must have a title'],
+    trim: true,
+    maxlength: [100, 'A reminder title must be at most 100 characters']
   },
   time: {
     type: String, // E.g., '08:00 AM'
@@ -53,10 +55,18 @@ const reminderSchema = new mongoose.Schema({
     ]
   },
   lastTriggered: Date,
-  snoozedUntil: Date
+  snoozedUntil: Date,
+  // Set by the API when a reminder is created or its schedule changes. The scheduler ignores
+  // occurrences before it (see services/schedule.js). Absent on older reminders: no limit.
+  scheduleStartsAt: Date
 }, {
   timestamps: true
 });
+
+// The scheduler lists active reminders every minute; users list their own
+reminderSchema.index({ status: 1 });
+reminderSchema.index({ user: 1, status: 1 });
+reminderSchema.index({ medicine: 1 });
 
 reminderSchema.pre('validate', function() {
   if (this.frequency === 'custom' && !(this.daysOfWeek && this.daysOfWeek.length)) {
@@ -65,10 +75,12 @@ reminderSchema.pre('validate', function() {
 });
 
 // Populate medicine data by default
+// Queries that only need the reminder itself pass { noPopulate: true } to skip the extra lookup.
 reminderSchema.pre(/^find/, function() {
+  if (this.getOptions().noPopulate) return;
   this.populate({
     path: 'medicine',
-    select: 'name dosage type instruction'
+    select: 'name dosage type instruction status'
   });
 });
 

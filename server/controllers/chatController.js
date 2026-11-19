@@ -5,6 +5,7 @@ const aiService = require('../services/aiService');
 
 const MAX_MESSAGE_CHARS = 2000;
 const MAX_SESSION_MESSAGES = 200; // keeps one session document small
+const MAX_SESSIONS_PER_USER = 100;
 
 exports.getChatSessions = catchAsync(async (req, res) => {
   const sessions = await ChatSession.find({ user: req.user.id })
@@ -30,10 +31,14 @@ exports.getChatSession = catchAsync(async (req, res, next) => {
   });
 });
 
-exports.createChatSession = catchAsync(async (req, res) => {
+exports.createChatSession = catchAsync(async (req, res, next) => {
+  if (await ChatSession.countDocuments({ user: req.user.id }) >= MAX_SESSIONS_PER_USER) {
+    return next(new AppError(`You can have at most ${MAX_SESSIONS_PER_USER} conversations. Delete an old one first.`, 409));
+  }
+  const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
   const newSession = await ChatSession.create({
     user: req.user.id,
-    title: req.body.title || 'New Conversation'
+    title: title || 'New Conversation'
   });
 
   res.status(201).json({
@@ -51,24 +56,32 @@ exports.sendMessage = catchAsync(async (req, res, next) => {
     return next(new AppError(`Messages can be at most ${MAX_MESSAGE_CHARS} characters`, 400));
   }
 
-  const session = await ChatSession.findOne({ _id: sessionId, user: req.user.id });
-  if (!session) return next(new AppError('Session not found', 404));
-  if (session.messages.length >= MAX_SESSION_MESSAGES) {
-    return next(new AppError('This conversation is full. Please start a new one.', 409));
+  // Messages are appended with $push rather than load-modify-save: two messages sent at once to
+  // one conversation would otherwise collide on the document version and fail with a 500.
+  // The filter also enforces the size cap atomically.
+  const session = await ChatSession.findOneAndUpdate(
+    { _id: sessionId, user: req.user.id, [`messages.${MAX_SESSION_MESSAGES - 1}`]: { $exists: false } },
+    { $push: { messages: { text, sender: 'user' } } },
+    { returnDocument: 'after' }
+  );
+  if (!session) {
+    const exists = await ChatSession.exists({ _id: sessionId, user: req.user.id });
+    return next(exists
+      ? new AppError('This conversation is full. Please start a new one.', 409)
+      : new AppError('Session not found', 404));
   }
 
-  // Add User Message
-  session.messages.push({ text, sender: 'user' });
-  await session.save();
-
-  // Call Python AI Service — includes 5s timeout + fallback (never throws)
+  // The AI service never throws: it falls back to a canned reply (see aiService.analyzeChat)
   const history = session.messages.slice(-10);
   const aiResponse = await aiService.analyzeChat(history, text);
 
-  // Add AI Message & persist
   const aiMessage = { text: aiResponse.text || aiResponse.response, sender: 'ai' };
-  session.messages.push(aiMessage);
-  await session.save();
+  if (aiResponse.fallback) aiMessage.fallback = true;
+  // Same size guard as the user message: the cap holds even when sends race
+  await ChatSession.updateOne(
+    { _id: sessionId, [`messages.${MAX_SESSION_MESSAGES}`]: { $exists: false } },
+    { $push: { messages: aiMessage } }
+  );
 
   res.status(200).json({
     status: 'success',

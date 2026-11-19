@@ -19,7 +19,7 @@ beforeEach(async () => {
 });
 
 const auth = (t) => ({ Authorization: `Bearer ${t}` });
-const sub = (endpoint = 'https://push.example/abc') => ({ endpoint, keys: { p256dh: 'p256', auth: 'authsecret' } });
+const sub = (endpoint = 'https://fcm.googleapis.com/fcm/send/abc') => ({ endpoint, keys: { p256dh: 'p256', auth: 'authsecret' } });
 const subscribe = (token, subscription) =>
   request(app).post('/api/v1/push/subscribe').set(auth(token)).send({ subscription });
 
@@ -73,15 +73,15 @@ describe('subscribe / unsubscribe', () => {
   test('unsubscribe removes only the caller\'s own endpoint', async () => {
     const a = await db.makeUser();
     const b = await db.makeUser();
-    await subscribe(a.token, sub('https://push.example/a'));
-    await subscribe(b.token, sub('https://push.example/b'));
+    await subscribe(a.token, sub('https://fcm.googleapis.com/fcm/send/a'));
+    await subscribe(b.token, sub('https://fcm.googleapis.com/fcm/send/b'));
 
     const res = await request(app).post('/api/v1/push/unsubscribe').set(auth(a.token))
-      .send({ endpoint: 'https://push.example/b' });
+      .send({ endpoint: 'https://fcm.googleapis.com/fcm/send/b' });
     expect(res.status).toBe(204);
     expect(await PushDevice.countDocuments({})).toBe(2); // b's endpoint untouched
 
-    await request(app).post('/api/v1/push/unsubscribe').set(auth(a.token)).send({ endpoint: 'https://push.example/a' });
+    await request(app).post('/api/v1/push/unsubscribe').set(auth(a.token)).send({ endpoint: 'https://fcm.googleapis.com/fcm/send/a' });
     expect(await PushDevice.countDocuments({})).toBe(1);
   });
 });
@@ -94,8 +94,8 @@ describe('pushService.sendToUser', () => {
   test('delivers the payload to every subscription of the user only', async () => {
     const a = await db.makeUser();
     const b = await db.makeUser();
-    await seed(a.user, ['https://push.example/1', 'https://push.example/2']);
-    await seed(b.user, ['https://push.example/3']);
+    await seed(a.user, ['https://fcm.googleapis.com/fcm/send/1', 'https://fcm.googleapis.com/fcm/send/2']);
+    await seed(b.user, ['https://fcm.googleapis.com/fcm/send/3']);
 
     const sent = await pushService.sendToUser(a.user._id, { title: 'T', body: 'B' });
 
@@ -108,7 +108,7 @@ describe('pushService.sendToUser', () => {
 
   test('deletes subscriptions the push service reports as gone, and keeps the rest', async () => {
     const a = await db.makeUser();
-    await seed(a.user, ['https://push.example/gone', 'https://push.example/ok']);
+    await seed(a.user, ['https://fcm.googleapis.com/fcm/send/gone', 'https://fcm.googleapis.com/fcm/send/ok']);
     webpush.sendNotification.mockImplementation(async (s) => {
       if (s.endpoint.endsWith('/gone')) throw Object.assign(new Error('gone'), { statusCode: 410 });
       return {};
@@ -116,12 +116,12 @@ describe('pushService.sendToUser', () => {
 
     expect(await pushService.sendToUser(a.user._id, { title: 'T' })).toBe(1);
     const left = await PushDevice.find({});
-    expect(left.map(d => d.endpoint)).toEqual(['https://push.example/ok']);
+    expect(left.map(d => d.endpoint)).toEqual(['https://fcm.googleapis.com/fcm/send/ok']);
   });
 
   test('keeps a subscription after a transient failure and never throws', async () => {
     const a = await db.makeUser();
-    await seed(a.user, ['https://push.example/1']);
+    await seed(a.user, ['https://fcm.googleapis.com/fcm/send/1']);
     webpush.sendNotification.mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 500 }));
 
     await expect(pushService.sendToUser(a.user._id, { title: 'T' })).resolves.toBe(0);
@@ -131,7 +131,7 @@ describe('pushService.sendToUser', () => {
   test('does nothing when VAPID keys are not set', async () => {
     delete process.env.VAPID_PUBLIC_KEY;
     const a = await db.makeUser();
-    await seed(a.user, ['https://push.example/1']);
+    await seed(a.user, ['https://fcm.googleapis.com/fcm/send/1']);
     expect(await pushService.sendToUser(a.user._id, { title: 'T' })).toBe(0);
     expect(webpush.sendNotification).not.toHaveBeenCalled();
   });
@@ -149,12 +149,12 @@ describe('account deletion', () => {
   test('removes the user\'s push subscriptions too', async () => {
     const a = await db.makeUser();
     const b = await db.makeUser();
-    await subscribe(a.token, sub('https://push.example/a'));
-    await subscribe(b.token, sub('https://push.example/b'));
+    await subscribe(a.token, sub('https://fcm.googleapis.com/fcm/send/a'));
+    await subscribe(b.token, sub('https://fcm.googleapis.com/fcm/send/b'));
 
     await request(app).delete('/api/v1/auth/me').set(auth(a.token)).send({ password: 'password123' });
 
     const left = await PushDevice.find({});
-    expect(left.map(d => d.endpoint)).toEqual(['https://push.example/b']);
+    expect(left.map(d => d.endpoint)).toEqual(['https://fcm.googleapis.com/fcm/send/b']);
   });
 });

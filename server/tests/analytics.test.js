@@ -60,12 +60,13 @@ describe('GET /api/v1/analytics', () => {
 });
 
 describe('POST /api/v1/analytics/predict', () => {
-  test('predicts in-process from three weekly rates (0.9 for weeks without data) and the local hour', async () => {
+  test('predicts in-process from the pooled recent adherence rate and the next dose time', async () => {
     const { user, token } = await db.makeUser();
     const r = await reminderFor(user);
     const dayAgo = (d) => new Date(Date.now() - d * 24 * 3600 * 1000);
-    await log(user, r, dayAgo(1), 'taken');
-    await log(user, r, dayAgo(2), 'missed');
+    for (const [i, status] of ['taken', 'missed', 'taken', 'taken', 'missed', 'taken'].entries()) {
+      await log(user, r, dayAgo(i + 1), status);
+    }
     const post = jest.spyOn(axios, 'post');
 
     const res = await request(app).post('/api/v1/analytics/predict').set(auth(token));
@@ -75,9 +76,8 @@ describe('POST /api/v1/analytics/predict', () => {
     const p = res.body.data.prediction;
     expect(p.using_real_ai).toBe(true);
     expect(p.fallback).toBeUndefined();
-    expect(p.features_used.avg_rate).toBeCloseTo((0.5 + 0.9 + 0.9) / 3, 2);
-    expect(p.features_used.hour).toBeGreaterThanOrEqual(0);
-    expect(p.features_used.hour).toBeLessThanOrEqual(23);
+    expect(p.features_used.avg_rate).toBeCloseTo(4 / 6, 2);
+    expect(p.features_used.hour).toBe(8); // the reminder is at 08:00 AM
     expect(p.missed_dose_probability).toBeGreaterThanOrEqual(0);
     expect(p.missed_dose_probability).toBeLessThanOrEqual(1);
     expect(['Low', 'Medium', 'High']).toContain(p.risk_level);
@@ -85,7 +85,9 @@ describe('POST /api/v1/analytics/predict', () => {
   });
 
   test('flags the fallback when the model cannot be used', async () => {
-    const { token } = await db.makeUser();
+    const { user, token } = await db.makeUser();
+    const r = await reminderFor(user);
+    for (let i = 1; i <= 6; i++) await log(user, r, new Date(Date.now() - i * 24 * 3600 * 1000), 'taken');
     jest.spyOn(require('../services/riskModel'), 'isLoaded').mockReturnValue(false);
 
     const res = await request(app).post('/api/v1/analytics/predict').set(auth(token));

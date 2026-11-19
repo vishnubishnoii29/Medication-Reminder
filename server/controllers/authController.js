@@ -1,14 +1,17 @@
 const jwt = require('jsonwebtoken');
 // eslint-disable-next-line no-redeclare
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const { userFromToken } = require('../utils/accessToken');
+const clientUrlFor = require('../config/clientUrl');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
 const { sendEmail } = require('../services/emailService');
 const { isValidTimezone } = require('../utils/timezone');
 
-const signToken = id => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
+const signToken = user => {
+  return jwt.sign({ id: user._id, v: user.tokenVersion || 0 }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 };
@@ -16,7 +19,7 @@ const signToken = id => {
 // The app sends the token as `Authorization: Bearer ...` (kept in localStorage), so no cookie is
 // set: an unused auth cookie would only add a cross-site request forgery surface.
 const createSendToken = (user, statusCode, res) => {
-  const token = signToken(user._id);
+  const token = signToken(user);
 
   // Remove password from output
   user.password = undefined;
@@ -27,6 +30,10 @@ const createSendToken = (user, statusCode, res) => {
     data: user
   });
 };
+
+// Compared against when the email is unknown, so "no such account" takes as long as "wrong
+// password" and response time does not reveal which emails are registered.
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
 const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
@@ -39,7 +46,7 @@ const issueVerification = async (user) => {
   user.emailVerificationExpires = Date.now() + VERIFY_TTL_MS;
   await user.save({ validateBeforeSave: false });
 
-  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const clientUrl = clientUrlFor();
   try {
     await sendEmail({
       to: user.email,
@@ -56,7 +63,11 @@ The link is valid for 24 hours. If you didn't sign up, ignore this email.`
   }
 };
 
-exports.register = catchAsync(async (req, res) => {
+exports.register = catchAsync(async (req, res, next) => {
+  const { name, email, password } = req.body;
+  if ([name, email, password].some(v => typeof v !== 'string')) {
+    return next(new AppError('Please provide your name, email and password as text.', 400));
+  }
   const newUser = await User.create({
     name: req.body.name,
     email: req.body.email,
@@ -94,13 +105,17 @@ exports.resendVerification = catchAsync(async (req, res, next) => {
 exports.login = catchAsync(async (req, res, next) => {
   const { email, password } = req.body;
 
-  if (!email || !password) {
+  if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
     return next(new AppError('Please provide email and password!', 400));
   }
 
-  const user = await User.findOne({ email }).select('+password');
+  const user = await User.findOne({ email }).select('+password +active');
 
-  if (!user || !(await user.correctPassword(password, user.password))) {
+  if (!user) {
+    await bcrypt.compare(password, DUMMY_HASH);
+    return next(new AppError('Incorrect email or password', 401));
+  }
+  if (!(await user.correctPassword(password, user.password)) || user.active === false) {
     return next(new AppError('Incorrect email or password', 401));
   }
 
@@ -114,7 +129,15 @@ exports.logout = catchAsync(async (req, res) => {
   if (header && header.startsWith('Bearer')) {
     try {
       const decoded = jwt.verify(header.split(' ')[1], process.env.JWT_SECRET);
-      await User.updateOne({ _id: decoded.id }, { tokensInvalidBefore: new Date() });
+      // Only a token that is still current may revoke: an already-revoked one must not be able to
+      // sign out the user's newer session. (Accounts from before versions existed lack the field.)
+      const v = decoded.v ?? 0;
+      await User.updateOne(
+        { _id: decoded.id, $or: [{ tokenVersion: v }, ...(v === 0 ? [{ tokenVersion: { $exists: false } }] : [])] },
+        { $inc: { tokenVersion: 1 } }
+      );
+      // Close this account's open sockets: they were authenticated with the tokens just revoked
+      req.app.get('io')?.in(String(decoded.id)).disconnectSockets(true);
     } catch {
       // bad or expired token: nothing to revoke
     }
@@ -122,7 +145,6 @@ exports.logout = catchAsync(async (req, res) => {
   res.status(200).json({ status: 'success' });
 });
 
-// FIX: jwt.verify wrapped in try/catch so synchronous throws don't escape catchAsync
 exports.protect = catchAsync(async (req, res, next) => {
   let token;
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
@@ -133,27 +155,10 @@ exports.protect = catchAsync(async (req, res, next) => {
     return next(new AppError('You are not logged in! Please log in to get access.', 401));
   }
 
-  // Safely verify token — jwt.verify throws synchronously on bad tokens
-  let decoded;
-  try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
-  } catch {
-    return next(new AppError('Invalid or expired token. Please log in again.', 401));
-  }
+  const { user, error } = await userFromToken(token);
+  if (error) return next(new AppError(error, 401));
 
-  const currentUser = await User.findById(decoded.id);
-  if (!currentUser) {
-    return next(new AppError('The user belonging to this token does no longer exist.', 401));
-  }
-
-  if (currentUser.changedPasswordAfter(decoded.iat)) {
-    return next(new AppError('User recently changed password! Please log in again.', 401));
-  }
-  if (currentUser.tokensInvalidBefore && decoded.iat <= Math.floor(currentUser.tokensInvalidBefore.getTime() / 1000)) {
-    return next(new AppError('You have been logged out. Please log in again.', 401));
-  }
-
-  req.user = currentUser;
+  req.user = user;
   next();
 });
 
@@ -208,16 +213,21 @@ exports.forgotPassword = catchAsync(async (req, res) => {
     message: 'If an account with that email exists, a password reset link has been sent.'
   };
 
-  const user = await User.findOne({ email: req.body.email });
-  // Same response whether or not the user exists (prevents email enumeration)
-  if (!user) return res.status(200).json(genericResponse);
+  // Same response, sent at the same speed, whether or not the user exists (prevents email
+  // enumeration): everything slow (database write, mail service) happens after the reply.
+  res.status(200).json(genericResponse);
+
+  const email = req.body.email;
+  if (typeof email !== 'string') return;
+  const user = await User.findOne({ email });
+  if (!user) return;
 
   const resetToken = crypto.randomBytes(32).toString('hex');
   user.passwordResetToken = crypto.createHash('sha256').update(resetToken).digest('hex');
   user.passwordResetExpires = Date.now() + 10 * 60 * 1000; // 10 minutes
   await user.save({ validateBeforeSave: false });
 
-  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+  const clientUrl = clientUrlFor();
   const resetUrl = `${clientUrl}/reset-password/${resetToken}`;
   try {
     await sendEmail({
@@ -235,8 +245,6 @@ If you didn't request this, ignore this email.`
     await user.save({ validateBeforeSave: false });
     require('../config/logger').error('Password reset email failed:', err.message);
   }
-
-  res.status(200).json(genericResponse);
 });
 
 // NEW: Reset Password — validates token and sets a new password
@@ -257,6 +265,8 @@ exports.resetPassword = catchAsync(async (req, res, next) => {
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
   await user.save();
+  // A reset usually means the old session is not trusted: close any open socket
+  req.app.get('io')?.in(String(user._id)).disconnectSockets(true);
 
   createSendToken(user, 200, res);
 });

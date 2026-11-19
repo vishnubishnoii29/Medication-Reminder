@@ -21,6 +21,7 @@ exports.deleteMe = catchAsync(async (req, res, next) => {
   }
 
   await accountService.deleteAccount(user._id);
+  req.app.get('io')?.in(String(user._id)).disconnectSockets(true);
 
   res.status(204).send();
 });

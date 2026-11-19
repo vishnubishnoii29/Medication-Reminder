@@ -6,6 +6,8 @@ const compression = require('compression');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 
+const clientUrl = require('./config/clientUrl');
+const sanitize = require('./middleware/sanitize');
 const AppError = require('./utils/appError');
 const globalErrorHandler = require('./middleware/errorHandler');
 
@@ -29,7 +31,7 @@ app.use(helmet());
 
 // Enable CORS
 app.use(cors({
-  origin: process.env.CLIENT_URL || 'http://localhost:5173',
+  origin: clientUrl(),
   credentials: true
 }));
 
@@ -42,25 +44,7 @@ if (process.env.NODE_ENV === 'development') {
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 
-// Data sanitization against NoSQL query injection (Bug #19)
-// Strips keys starting with '$' or containing '.' from req.body/params/query
-app.use((req, res, next) => {
-  const sanitize = (obj) => {
-    if (obj && typeof obj === 'object') {
-      Object.keys(obj).forEach(key => {
-        if (key.startsWith('$') || key.includes('.')) {
-          delete obj[key];
-        } else {
-          sanitize(obj[key]);
-        }
-      });
-    }
-  };
-  sanitize(req.body);
-  sanitize(req.query);
-  sanitize(req.params);
-  next();
-});
+app.use(sanitize);
 
 // Health check (used by Render, CI and uptime monitors) — no auth, no DB
 // Always 200 (a sleeping host must wake without an error); `db` lets a keyword monitor tell a

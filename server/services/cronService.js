@@ -52,17 +52,25 @@ const notify = async (io, reminder) => {
   }
 };
 
+// Returns true when this call claimed the dose and sent it.
 const processReminder = async (io, reminder, now) => {
   try {
-    // Mark the dose as fired BEFORE sending. If saving fails we send nothing; the old order
-    // (send, then save) re-sent the alert every minute whenever the save failed.
-    reminder.lastTriggered = now;
-    reminder.snoozedUntil = undefined;
-    await reminder.save();
+    // Claim the dose BEFORE sending, with a compare-and-set on the lastTriggered we read: only one
+    // caller can win, so two overlapping ticks or server instances (a deploy briefly runs both)
+    // cannot send it twice. If the write fails we send nothing; the old order (send, then save)
+    // re-sent the alert every minute whenever the save failed.
+    const claim = await Reminder.updateOne(
+      { _id: reminder._id, lastTriggered: reminder.lastTriggered ?? null },
+      { $set: { lastTriggered: now }, $unset: { snoozedUntil: 1 } },
+      { timestamps: false }
+    );
+    if (claim.modifiedCount !== 1) return false;
 
     await notify(io, reminder);
+    return true;
   } catch (reminderErr) {
     logger.error(`Failed to process reminder ${reminder._id}:`, reminderErr);
+    return false;
   }
 };
 
@@ -82,16 +90,29 @@ const tick = async (io, now = new Date()) => {
     const active = await Reminder.find({ status: 'active' })
       .populate('user', 'email name settings emailVerified');
 
+    // A reminder whose medicine was deleted has nothing to remind about (deleting a medicine now
+    // removes its reminders; this cleans up ones left by older versions)
+    const orphans = active.filter(r => !r.medicine);
+    if (orphans.length) {
+      await Reminder.updateMany({ _id: { $in: orphans.map(r => r._id) } }, { status: 'inactive' });
+      logger.warn(`Deactivated ${orphans.length} reminders whose medicine no longer exists`);
+    }
+
     // isDue handles frequency, snooze and the same-minute de-dupe guard
-    const due = active.filter(r => r.user && isDue(r, now, r.user.settings?.timezone || DEFAULT_TZ));
+    // A medicine marked inactive or completed stops reminding without losing its reminders
+    const due = active.filter(r => r.medicine && r.user
+      && (!r.medicine.status || r.medicine.status === 'active')
+      && isDue(r, now, r.user.settings?.timezone || DEFAULT_TZ));
 
     if (due.length === 0) return 0;
     logger.info(`Found ${due.length} reminders due`);
 
+    let sent = 0;
     for (let i = 0; i < due.length; i += BATCH_SIZE) {
-      await Promise.all(due.slice(i, i + BATCH_SIZE).map(r => processReminder(io, r, now)));
+      const results = await Promise.all(due.slice(i, i + BATCH_SIZE).map(r => processReminder(io, r, now)));
+      sent += results.filter(Boolean).length;
     }
-    return due.length;
+    return sent;
   } catch (err) {
     logger.error('Error in cron job execution:', err);
     return 0;
@@ -99,8 +120,18 @@ const tick = async (io, now = new Date()) => {
 };
 
 const init = (io) => {
-  // Run every minute
-  cron.schedule('* * * * *', () => tick(io));
+  // Run every minute. A pass that is still running (a slow mail service) makes the next one wait
+  // its turn instead of overlapping it.
+  let running = false;
+  cron.schedule('* * * * *', async () => {
+    if (running) return;
+    running = true;
+    try {
+      await tick(io);
+    } finally {
+      running = false;
+    }
+  });
 
   logger.info('Cron Scheduler initialized.');
 };

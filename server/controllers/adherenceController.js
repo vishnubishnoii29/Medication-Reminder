@@ -2,7 +2,7 @@ const Reminder = require('../models/Reminder');
 const AdherenceLog = require('../models/AdherenceLog');
 const catchAsync = require('../utils/catchAsync');
 const AppError = require('../utils/appError');
-const { dateKey, DEFAULT_TZ } = require('../utils/timezone');
+const { dateKey, DEFAULT_TZ, sortByTime } = require('../utils/timezone');
 const { consumeDose } = require('../services/inventoryService');
 const { runsOn } = require('../services/schedule');
 const { LOOKBACK_MS } = require('../services/missedDoseService');
@@ -13,6 +13,7 @@ exports.markTaken = catchAsync(async (req, res, next) => {
 
   const reminder = await Reminder.findOne({ _id: req.body.reminderId, user: req.user.id });
   if (!reminder) return next(new AppError('No reminder found with that ID', 404));
+  if (!reminder.medicine) return next(new AppError('The medicine for this reminder was deleted', 409));
   if (!reminder.lastTriggered) return next(new AppError('Nothing to confirm yet', 409));
 
   const now = new Date();
@@ -39,7 +40,7 @@ exports.markTaken = catchAsync(async (req, res, next) => {
   // Only the transition into "taken" uses a unit of stock (repeat taps change nothing).
   const firstTime = !previous || previous.status !== 'taken';
   const inventory = firstTime
-    ? await consumeDose(reminder.medicine._id || reminder.medicine, req.app.get('io'))
+    ? await consumeDose(reminder.medicine._id, req.app.get('io'))
     : { currentQuantity: undefined, lowStock: false };
 
   // Confirming the dose cancels any pending snooze for it.
@@ -55,7 +56,7 @@ exports.getToday = catchAsync(async (req, res) => {
   const today = dateKey(new Date(), tz);
 
   const now = new Date();
-  const all = await Reminder.find({ user: req.user.id, status: 'active' }).sort('time');
+  const all = sortByTime(await Reminder.find({ user: req.user.id, status: 'active' }));
   const firedOn = (r) => r.lastTriggered && dateKey(r.lastTriggered, tz) === today;
   // Today's schedule: reminders whose frequency includes today, plus any that already fired today (e.g. a snooze)
   const reminders = all.filter(r => firedOn(r) || runsOn(r, now, tz));

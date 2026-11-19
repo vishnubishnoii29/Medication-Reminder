@@ -84,16 +84,35 @@ describe('tokens', () => {
     expect(res.status).toBe(401);
   });
 
-  test('logout revokes tokens issued before it, but a fresh login works', async () => {
+  test('logout revokes earlier tokens, and logging straight back in works (even in the same second)', async () => {
     const { user, token } = await db.makeUser();
     expect((await request(app).get('/api/v1/auth/me').set(auth(token))).status).toBe(200);
 
     expect((await request(app).post('/api/v1/auth/logout').set(auth(token))).status).toBe(200);
     expect((await request(app).get('/api/v1/auth/me').set(auth(token))).status).toBe(401);
 
-    // a token issued after the logout moment is accepted again
-    const later = jwt.sign({ id: user._id, iat: Math.floor(Date.now() / 1000) + 5 }, process.env.JWT_SECRET, { expiresIn: '1h' });
-    expect((await request(app).get('/api/v1/auth/me').set(auth(later))).status).toBe(200);
+    const login = await request(app).post('/api/v1/auth/login').send({ email: user.email, password: 'password123' });
+    expect(login.status).toBe(200);
+    expect((await request(app).get('/api/v1/auth/me').set(auth(login.body.token))).status).toBe(200);
+  });
+
+  test('an already-revoked token cannot sign out the newer session', async () => {
+    const { user, token } = await db.makeUser();
+    await request(app).post('/api/v1/auth/logout').set(auth(token));
+    const login = await request(app).post('/api/v1/auth/login').send({ email: user.email, password: 'password123' });
+
+    await request(app).post('/api/v1/auth/logout').set(auth(token)); // the stale token again
+    expect((await request(app).get('/api/v1/auth/me').set(auth(login.body.token))).status).toBe(200);
+  });
+
+  test('tokens issued before versions existed are still honoured, and revoked by the old timestamp', async () => {
+    const { user } = await db.makeUser();
+    await User.collection.updateOne({ _id: user._id }, { $unset: { tokenVersion: 1 } }); // legacy account
+    const old = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    expect((await request(app).get('/api/v1/auth/me').set(auth(old))).status).toBe(200);
+
+    await User.collection.updateOne({ _id: user._id }, { $set: { tokensInvalidBefore: new Date(Date.now() + 5000) } });
+    expect((await request(app).get('/api/v1/auth/me').set(auth(old))).status).toBe(401);
   });
 
   test('logout with a bad token still answers 200 and revokes nothing', async () => {
@@ -101,12 +120,14 @@ describe('tokens', () => {
     expect(res.status).toBe(200);
   });
 
-  test('the revocation field is never sent to the client', async () => {
-    const { token } = await db.makeUser();
-    await request(app).post('/api/v1/auth/logout').set(auth(token));
-    const later = jwt.sign({ id: (await User.findOne())._id, iat: Math.floor(Date.now() / 1000) + 5 }, process.env.JWT_SECRET);
-    const res = await request(app).get('/api/v1/auth/me').set(auth(later));
-    expect(res.body.data).not.toHaveProperty('tokensInvalidBefore');
+  test('revocation and account-state fields are never sent to the client', async () => {
+    const { user } = await db.makeUser();
+    const login = await request(app).post('/api/v1/auth/login').send({ email: user.email, password: 'password123' });
+    for (const body of [login.body.data, (await request(app).get('/api/v1/auth/me').set(auth(login.body.token))).body.data]) {
+      for (const field of ['tokenVersion', 'tokensInvalidBefore', 'active', 'password']) {
+        expect(body).not.toHaveProperty(field);
+      }
+    }
   });
 });
 
@@ -192,7 +213,7 @@ describe('cron tick', () => {
 
   test('sends nothing when marking the dose fails, so a save error cannot cause a repeat every minute', async () => {
     const { now } = await makeDue(1);
-    jest.spyOn(Reminder.prototype, 'save').mockRejectedValue(new Error('db write failed'));
+    jest.spyOn(Reminder, 'updateOne').mockRejectedValue(new Error('db write failed'));
     await tick(io, now);
     expect(sendEmail).not.toHaveBeenCalled();
   });
@@ -204,5 +225,5 @@ describe('cron tick', () => {
     expect(fired).toBe(13);
     expect(sendEmail).toHaveBeenCalledTimes(13);
     expect(await Reminder.countDocuments({ lastTriggered: now })).toBe(13);
-  });
+  }, 30000); // seeds 13 users (password hashing), which can pass 5s when the whole suite runs in parallel
 });

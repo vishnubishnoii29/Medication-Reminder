@@ -59,4 +59,17 @@ const hourInTz = (date, tz) => {
   return Number(hour) % 24;
 };
 
-module.exports = { DEFAULT_TZ, isValidTimezone, formatTime, dateKey, weekdayInTz, calendarInTz, hourInTz };
+// Minutes since midnight for a Reminder.time string ('08:30 AM' -> 510, '12:00 AM' -> 0).
+// Sorting the strings themselves puts '01:00 PM' before '06:00 AM', so order by this instead.
+const minutesOfDay = (time) => {
+  const m = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(time || '');
+  if (!m) return Number.MAX_SAFE_INTEGER; // malformed times go last
+  return ((Number(m[1]) % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + Number(m[2]);
+};
+
+// New array in clock order (stable, so equal times keep their relative order)
+const sortByTime = (items) => [...items].sort((a, b) => minutesOfDay(a.time) - minutesOfDay(b.time));
+
+module.exports = {
+  DEFAULT_TZ, isValidTimezone, formatTime, dateKey, weekdayInTz, calendarInTz, hourInTz, minutesOfDay, sortByTime
+};

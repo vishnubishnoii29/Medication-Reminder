@@ -66,6 +66,9 @@ module.exports = (err, req, res, next) => {
   else if (err.name === 'ValidationError') error = handleValidationErrorDB(err);
   else if (err.name === 'JsonWebTokenError') error = handleJWTError();
   else if (err.name === 'TokenExpiredError') error = handleJWTExpiredError();
+  // body-parser errors carry their own status; without this they were reported as 500s
+  else if (err.type === 'entity.parse.failed') error = new AppError('The request body is not valid JSON.', 400);
+  else if (err.type === 'entity.too.large') error = new AppError('The request body is too large.', 413);
 
   if (error.statusCode >= 500) logger.error('Unhandled error:', err);
 

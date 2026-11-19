@@ -4,7 +4,12 @@ const bcrypt = require('bcryptjs');
 const userSchema = new mongoose.Schema({
   name: {
     type: String,
-    required: [true, 'Please tell us your name!']
+    required: [true, 'Please tell us your name!'],
+    maxlength: [80, 'Your name must be at most 80 characters'],
+    // The name is printed into emails we send, so keep control characters and links out of it
+    set: (v) => (typeof v === 'string'
+      ? v.replace(/https?:\/\/\S+/gi, '').replace(/[\p{C}\s]+/gu, ' ').trim()
+      : v)
   },
   email: {
     type: String,
@@ -34,7 +39,11 @@ const userSchema = new mongoose.Schema({
     default: 35
   },
   passwordChangedAt: Date,
-  // Set on logout: tokens issued before this moment are no longer accepted
+  // Bumped on logout: a token carries the version it was issued under and is refused once it
+  // differs. (An exact counter, unlike a timestamp, cannot reject a token issued in the same
+  // second as the logout.)
+  tokenVersion: { type: Number, default: 0 },
+  // Legacy revocation timestamp; only consulted for tokens issued before versions existed
   tokensInvalidBefore: Date,
   passwordResetToken: { type: String, select: false },
   passwordResetExpires: { type: Date, select: false },
@@ -69,7 +78,7 @@ const userSchema = new mongoose.Schema({
 });
 
 // Never serialise credentials or one-time tokens, even when they were just set on the document
-const HIDDEN_FIELDS = ['password', 'tokensInvalidBefore','passwordResetToken', 'passwordResetExpires', 'emailVerificationToken', 'emailVerificationExpires'];
+const HIDDEN_FIELDS = ['password', 'tokenVersion', 'active', 'tokensInvalidBefore','passwordResetToken', 'passwordResetExpires', 'emailVerificationToken', 'emailVerificationExpires'];
 userSchema.set('toJSON', {
   transform: (doc, ret) => {
     HIDDEN_FIELDS.forEach(field => delete ret[field]);

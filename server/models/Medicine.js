@@ -14,7 +14,9 @@ const medicineSchema = new mongoose.Schema({
   },
   dosage: {
     type: String,
-    required: [true, 'Please specify the dosage (e.g., 500mg)']
+    required: [true, 'Please specify the dosage (e.g., 500mg)'],
+    trim: true,
+    maxlength: [50, 'The dosage must be at most 50 characters']
   },
   type: {
     type: String,
@@ -37,11 +39,11 @@ const medicineSchema = new mongoose.Schema({
     default: 'medium'
   },
   inventory: {
-    totalQuantity: { type: Number, default: 0 },
-    currentQuantity: { type: Number, default: 0 },
-    alertThreshold: { type: Number, default: 5 }
+    totalQuantity: { type: Number, default: 0, min: [0, 'Quantities cannot be negative'], max: [100000, 'Quantity is too large'] },
+    currentQuantity: { type: Number, default: 0, min: [0, 'Quantities cannot be negative'], max: [100000, 'Quantity is too large'] },
+    alertThreshold: { type: Number, default: 5, min: [0, 'Quantities cannot be negative'], max: [100000, 'Quantity is too large'] }
   },
-  notes: String,
+  notes: { type: String, maxlength: [500, 'Notes must be at most 500 characters'] },
   status: {
     type: String,
     enum: ['active', 'inactive', 'completed'],
