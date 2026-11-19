@@ -10,7 +10,10 @@ let counter = 0;
 
 exports.connect = async () => {
   mongod = await MongoMemoryServer.create();
-  await mongoose.connect(mongod.getUri());
+  // mongodb driver 7.8+ loads Node's `os` with a dynamic import(), which Jest's sandbox rejects;
+  // the driver then sends an empty handshake and the server refuses it ("Missing required
+  // sub-document 'driver'"). Handing it `os` directly avoids the import.
+  await mongoose.connect(mongod.getUri(), { runtimeAdapters: { os: require('os') } });
 };
 
 exports.clear = async () => {

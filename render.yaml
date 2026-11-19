@@ -13,7 +13,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 20
+        value: 24
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN
@@ -50,10 +50,31 @@ services:
     staticPublishPath: dist
     envVars:
       - key: NODE_VERSION
-        value: 20
+        value: 24
       - key: VITE_API_URL          # URL of medimind-server
         sync: false
     routes:
       - type: rewrite
         source: /*
         destination: /index.html
+    # Security headers for the static site. The app keeps its session token in localStorage, so a
+    # Content-Security-Policy (no third-party scripts, no framing) is the main defence against XSS.
+    # connect-src has to allow any https/wss origin because the API URL (VITE_API_URL) differs per
+    # deployment. The hash allows the one inline script in index.html (theme flash prevention);
+    # if that script ever changes, recompute the hash (npm run build, then sha256 of the inline script).
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' 'sha256-jCvKwORgm1PuNECzCJiJVo9kTKnldxHCMSaH1YUHsSY='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()

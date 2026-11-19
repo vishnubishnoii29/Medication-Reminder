@@ -48,7 +48,7 @@ single always-on service. Training is done offline in Python.
 
 ## Run it locally
 
-You need Node 20+ and MongoDB (local or an Atlas free cluster).
+You need Node 22+ and MongoDB (local or an Atlas free cluster).
 
 ```bash
 # backend
