@@ -10,8 +10,8 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -27,8 +27,8 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -37,7 +37,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       # mongodb-memory-server downloads a mongod binary (about 700 MB) on first use and keeps it under
       # node_modules/.cache; cache that folder between runs
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: server/node_modules/.cache/mongodb-memory-server
           key: mongod-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
@@ -50,8 +50,8 @@ jobs:
       run:
         working-directory: ml
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -65,8 +65,8 @@ jobs:
       run:
         working-directory: ops/keepalive-worker
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - run: npm test
